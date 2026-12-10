@@ -1,8 +1,8 @@
 import { dotRing, drawGhostPointer, drawGhostPress, fingerPoints, ghostTurn } from '@/components/ghost-pointer';
-import { bead, layStamps, type Stamp, SUNSET } from '@/components/trace-looks/mercury';
-import { PIXEL } from '@/components/trace-looks/shared';
+import { BEAD_PALETTE, bead, layStamps, type Stamp } from '@/components/trace-looks/mercury';
+import { PIXEL, pixelDisc } from '@/components/trace-looks/shared';
 import { fight } from '@/lib/boss-fight';
-import { metal, metalUnit } from '@/lib/boss-metal';
+import { BEAT, BREAK, metal, metalUnit } from '@/lib/boss-metal';
 
 // Stage two's metal as it's drawn (lib/boss-metal.ts is what happens). The beads are chrome city's own, on the HUD's canvas, threads running to him as he draws them in; the taser's arc over them.
 // The shield's on a canvas of its own at the screen's resolution: clean, as nothing else here is. It comes clean out of coarse blocks, and each shot sends it coarser.
@@ -82,12 +82,13 @@ export function drawMetal(g: G, w: number, h: number, now: number) {
       }
     }
   }
-  if (stamps.length) layStamps(g, SUNSET, 0.85, stamps);
-  for (const b of metal.beads) bead(g, b.x * scale, b.y * scale, Math.max(1.5, b.r * scale), SUNSET, 0.05 * Math.sin(now * 9 + b.w));
+  if (stamps.length) layStamps(g, BEAD_PALETTE, 0.85, stamps);
+  for (const b of metal.beads) bead(g, b.x * scale, b.y * scale, Math.max(1.5, b.r * scale), BEAD_PALETTE, 0.05 * Math.sin(now * 9 + b.w));
   // What's coming off it.
   for (const b of metal.bits) {
     const size = Math.max(1, Math.round(b.size * scale * 0.5));
-    g.fillStyle = b.hot ? (b.life > 0.3 ? '#fff6e8' : '#57465a') : '#cfe9ff';
+    // (Its shards are chrome, cold: what came off him, not what he's burnt.)
+    g.fillStyle = b.chrome ? (b.life > 0.3 ? '#f2f7ff' : '#7a8aa8') : b.hot ? (b.life > 0.3 ? '#fff6e8' : '#57465a') : '#cfe9ff';
     g.fillRect(Math.round(b.x * scale), Math.round(b.y * scale), size, size);
   }
   // The arc: jagged afresh every frame, a blue line with a white one in it; going amber as the taser's nearly had enough.
@@ -100,6 +101,7 @@ export function drawMetal(g: G, w: number, h: number, now: number) {
     g.fillStyle = ink;
     for (let a = 0; a < arcs.length; a += 4) jagged(g, arcs[a] * scale, arcs[a + 1] * scale, arcs[a + 2] * scale, arcs[a + 3] * scale, thick, 4);
   }
+  drawBeat(g, scale);
   if (fight.mode !== 'metal' && metal.heat <= 0) return;
   const p = fight.pointer;
   const finger = byFinger();
@@ -143,6 +145,88 @@ export function drawMetal(g: G, w: number, h: number, now: number) {
   }
   if (!metal.arcing) drawGhost(g, w, h, scale, metal.shown);
 }
+
+/** A ring of hard dots, as wide and tall as the shield. */
+function dotEllipse(g: G, cx: number, cy: number, rx: number, ry: number, ink: string, thick: number) {
+  const n = Math.max(12, Math.ceil(Math.max(rx, ry) * 6.3));
+  g.fillStyle = ink;
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    g.fillRect(Math.round(cx + Math.cos(a) * rx), Math.round(cy + Math.sin(a) * ry), thick, thick);
+  }
+}
+
+/** Four hard corners round a box, in cold white on a keyline. */
+function bracket(g: G, cx: number, cy: number, hw: number, hh: number, len: number, ink: string) {
+  for (const sx of [-1, 1]) {
+    for (const sy of [-1, 1]) {
+      const x = Math.round(cx + sx * hw);
+      const y = Math.round(cy + sy * hh);
+      g.fillStyle = KEY;
+      g.fillRect(sx < 0 ? x - 1 : x - len, sy < 0 ? y - 1 : y - 2, len + 2, 3);
+      g.fillRect(sx < 0 ? x - 1 : x - 2, sy < 0 ? y - 1 : y - len, 3, len + 2);
+      g.fillStyle = ink;
+      g.fillRect(sx < 0 ? x : x - len + 1, y - (sy < 0 ? 0 : 1), len, 1);
+      g.fillRect(x - (sx < 0 ? 0 : 1), sy < 0 ? y : y - len + 1, 1, len);
+    }
+  }
+}
+
+const easeOut = (k: number) => 1 - (1 - k) ** 3;
+
+/**
+ * What the metal's end looks like, in the language of the rest: a hard ring thrown off the shield as it comes clean (the shield's own rim flash is drawn with it, at full resolution); if there's none, cold brackets snapping
+ * shut on him; and when the last shot takes the shield, a bigger ring and a white flash where it was.
+ */
+function drawBeat(g: G, scale: number) {
+  const tx = metal.at.x / PIXEL;
+  const ty = (metal.at.top + metal.at.bottom) / 2 / PIXEL;
+  const high = Math.max(44, metal.at.bottom - metal.at.top) / PIXEL;
+  const k = metal.beat.t / BEAT;
+  if (metal.at.on && k < 1) {
+    if (metal.beat.bare) {
+      // He's bare: the brackets come in on him from wide, and hold a moment.
+      const e = easeOut(Math.min(1, k / 0.4));
+      const w = high * (0.62 + 0.9 * (1 - e));
+      const blink = k > 0.75 && Math.floor(k * 40) % 2 === 0;
+      if (!blink) bracket(g, tx, ty, w, w * 0.9, Math.max(4, Math.round(high * 0.22)), COLD);
+    } else {
+      const rx = high * 0.95;
+      const ry = high * 0.85;
+      g.globalAlpha = 1 - k;
+      dotEllipse(g, tx, ty, rx * (1.05 + 0.45 * easeOut(k)), ry * (1.05 + 0.45 * easeOut(k)), '#ffffff', 2);
+      const k2 = (k - 0.18) / 0.82;
+      if (k2 > 0) {
+        g.globalAlpha = 0.7 * (1 - k2);
+        dotEllipse(g, tx, ty, rx * (1.05 + 0.9 * easeOut(k2)), ry * (1.05 + 0.9 * easeOut(k2)), '#9fc4ff', 1);
+      }
+      g.globalAlpha = 1;
+    }
+  }
+  const b = metal.broke.t / BREAK;
+  if (b < 1) {
+    const x = metal.broke.x * scale;
+    const y = metal.broke.y * scale;
+    const r = high * 0.95;
+    // (A white flash where it was, for a few frames.)
+    if (b < 0.2) {
+      g.globalAlpha = 0.85 * (1 - b / 0.2);
+      g.fillStyle = '#ffffff';
+      g.beginPath();
+      pixelDisc(g, x, y, r * (0.7 + 0.5 * b * 5));
+      g.fill();
+    }
+    g.globalAlpha = 1 - b;
+    dotEllipse(g, x, y, r * (1 + 1.1 * easeOut(b)), r * 0.9 * (1 + 1.1 * easeOut(b)), '#ffffff', 3);
+    const b2 = (b - 0.12) / 0.88;
+    if (b2 > 0) {
+      g.globalAlpha = 0.8 * (1 - b2);
+      dotEllipse(g, x, y, r * (1 + 1.8 * easeOut(b2)), r * 0.9 * (1 + 1.8 * easeOut(b2)), '#9fc4ff', 2);
+    }
+    g.globalAlpha = 1;
+  }
+}
+
 /** The heat past which the arc and its ring warn. */
 const HOT = 0.7;
 
@@ -171,7 +255,7 @@ const BANDS: [number, number, number][] = [
 ];
 const bandOf = (v: number) => (v < -0.5 ? 0 : v < -0.1 ? 1 : v < 0.1 ? 2 : v < 0.5 ? 3 : 4);
 
-const pad = { canvas: null as HTMLCanvasElement | null, g: null as G | null, data: null as ImageData | null };
+const pad = { canvas: null as HTMLCanvasElement | null, g: null as G | null, data: null as ImageData | null, cap: 0 };
 let wasOn = false;
 
 /** How coarse it is, in screen px: pooling it's coarse; it comes clean; each shot sends it further back. */
@@ -180,6 +264,9 @@ function coarseness(dpr: number) {
   const clean = s.taken > 0 ? [1, 4, 9, 15][Math.min(3, s.taken)] : 1 + 11 * (1 - s.fine) ** 2;
   return Math.max(1, Math.round(clean * dpr));
 }
+
+/** The scratch pad's room: it only ever grows, in steps, so his size changing by a pixel doesn't reallocate it. */
+const PAD_STEP = 64;
 
 export function drawShield(g: G, el: HTMLCanvasElement, now: number) {
   const s = metal.shield;
@@ -198,21 +285,24 @@ export function drawShield(g: G, el: HTMLCanvasElement, now: number) {
   const b = coarseness(dpr);
   const sw = Math.max(4, Math.ceil((rx * 2) / b));
   const sh = Math.max(4, Math.ceil((ry * 2) / b));
+  // (A canvas and its pixels, big enough for this and a step more: drawn into the corner of it, and only that corner put on the canvas and drawn from.)
+  const room = Math.ceil(Math.max(sw, sh) / PAD_STEP) * PAD_STEP;
   pad.canvas ??= document.createElement('canvas');
-  if (pad.canvas.width !== sw || pad.canvas.height !== sh || !pad.g || !pad.data) {
-    pad.canvas.width = sw;
-    pad.canvas.height = sh;
+  if (room > pad.cap || !pad.g || !pad.data) {
+    pad.cap = Math.max(room, pad.cap);
+    pad.canvas.width = pad.canvas.height = pad.cap;
     pad.g = pad.canvas.getContext('2d');
-    pad.data = pad.g?.createImageData(sw, sh) ?? null;
+    pad.data = pad.g?.createImageData(pad.cap, pad.cap) ?? null;
   }
   if (!pad.g || !pad.data) return;
   const px = pad.data.data;
+  const row = pad.cap;
   // (Even a thin one's got to read as something on him.)
   const cover = 0.5 + 0.9 * s.amount;
   for (let y = 0; y < sh; y++) {
     const ny = ((y + 0.5) / sh) * 2 - 1;
     for (let x = 0; x < sw; x++) {
-      const i = (y * sw + x) * 4;
+      const i = (y * row + x) * 4;
       const nx = ((x + 0.5) / sw) * 2 - 1;
       const d = nx * nx + ny * ny;
       // Part of a shield's patches of it, running together as more comes.
@@ -232,13 +322,39 @@ export function drawShield(g: G, el: HTMLCanvasElement, now: number) {
       px[i + 3] = spec || rim ? 255 : 110 + 130 * d;
     }
   }
-  pad.g.putImageData(pad.data, 0, 0);
+  pad.g.putImageData(pad.data, 0, 0, 0, 0, sw, sh);
   g.imageSmoothingEnabled = false;
-  g.drawImage(
-    pad.canvas,
-    Math.round(metal.at.x * dpr - rx),
-    Math.round(((metal.at.top + metal.at.bottom) / 2) * dpr - ry),
-    Math.round(rx * 2),
-    Math.round(ry * 2)
-  );
+  const cx = Math.round(metal.at.x * dpr);
+  const cy = Math.round(((metal.at.top + metal.at.bottom) / 2) * dpr);
+  g.drawImage(pad.canvas, 0, 0, sw, sh, Math.round(cx - rx), Math.round(cy - ry), Math.round(rx * 2), Math.round(ry * 2));
+  rimFlash(g, cx, cy, rx, ry, dpr);
+}
+
+/** The shield's forming, at full resolution: its whole rim flashes, and a bright run of it goes once round. */
+function rimFlash(g: G, cx: number, cy: number, rx: number, ry: number, dpr: number) {
+  const k = metal.beat.t / BEAT;
+  if (k >= 1 || metal.beat.bare) return;
+  const fade = (1 - k) ** 1.5;
+  g.save();
+  g.lineCap = 'butt';
+  g.strokeStyle = '#ffffff';
+  g.globalAlpha = fade;
+  g.lineWidth = (2 + 8 * (1 - k)) * dpr;
+  g.beginPath();
+  g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  g.stroke();
+  // The run: its head goes clockwise from the top in the beat's first part, a long tail after it.
+  const head = -Math.PI / 2 + easeOut(Math.min(1, k / 0.7)) * Math.PI * 2;
+  for (const [width, ink, alpha, tail] of [
+    [16, '#9fc4ff', 0.55, 1.5],
+    [6, '#ffffff', 1, 1.1],
+  ] as const) {
+    g.globalAlpha = alpha * (1 - k * k);
+    g.strokeStyle = ink;
+    g.lineWidth = width * dpr;
+    g.beginPath();
+    g.ellipse(cx, cy, rx, ry, 0, head - tail, head);
+    g.stroke();
+  }
+  g.restore();
 }

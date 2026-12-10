@@ -127,7 +127,7 @@ export const STAGES = {
 };
 
 /** Stage two's shots: what one does through the shield, the shield's falling off him; a miss (he answers it), and a shield that came up over this much (so does he). */
-const SHOTS = { shielded: 0.012, falls: 0.09, miss: 0.07, fullAt: 0.6 };
+const SHOTS = { shielded: 0.012, falls: 0.09, miss: 0.07, fullAt: 0.6, lead: 0.45 };
 
 /** What takes the hull, and how it comes back. Strikes per hunt: he stops after this many. */
 const HULL = { arc: 0.14, ram: 0.2, lock: 0.1, regen: 0.006, regenAfter: 8, strikes: 2, range: 72, charge: 1.05, between: 1.3 };
@@ -173,6 +173,8 @@ export type FightEvent =
   | { type: 'crash' }
   | { type: 'copy' }
   | { type: 'dash' }
+  | { type: 'shield'; bare: boolean }
+  | { type: 'broke' }
   | { type: 'reset' };
 
 /** The state, read by what draws it. */
@@ -778,6 +780,8 @@ function startFire() {
   ride.drive.pump = Math.min(ride.drive.pump, 0.2);
   rhythm.look = two ? SILVER_BRAND : BRAND;
   rhythm.run = two ? { ...TRIAD, at: roundHim } : null;
+  // (After the shield's beat, and time to lift off the bead and go to the first.)
+  rhythm.lead = two ? SHOTS.lead : 0;
   rhythm.fire = {
     land(kind) {
       if (kind === 'miss') {
@@ -797,6 +801,13 @@ function startFire() {
         else {
           hurtFoe(SHOTS.shielded + (hit === 'fell' ? SHOTS.falls : 0));
           bossSound(hit === 'fell' ? 'armour-break-3' : some('armour-break-1', 'armour-break-2'), { level: hit === 'fell' ? 0.9 : 0.5 });
+          if (hit === 'fell') {
+            // (The shield's end: the biggest thing on the view in this stage, and its sound has weight under it.)
+            bossSound('gate-slam-2', { level: 0.5 });
+            fight.flash = Math.max(fight.flash, 0.55);
+            fight.flashRed = false;
+            fight.events.push({ type: 'broke' });
+          }
         }
       } else hurtFoe(kind === 'perfect' ? T.perfect : T.good);
       fight.events.push({ type: 'hit', kind });
@@ -814,6 +825,7 @@ function startFire() {
 function stopFire() {
   rhythm.fire = null;
   rhythm.run = null;
+  rhythm.lead = 0;
   rhythm.active = false;
   rhythm.teaching = false;
   rhythm.circles.length = 0;
@@ -932,6 +944,7 @@ function stopEverything() {
   trace.steer = trace.back = false;
   resetMetal();
   rhythm.run = null;
+  rhythm.lead = 0;
   if (rhythm.fire) {
     rhythm.fire = null;
     rhythm.active = false;
@@ -1454,6 +1467,11 @@ function update(dt: number, u: number) {
     if (metal.boiled) bossSound(some('taser-crackle-1', 'taser-crackle-2'), { level: 0.55 });
     if (metal.arrived) bossSound(some('hydraulic-hiss-1', 'hydraulic-hiss-2'), { level: 0.3 });
     if (metal.overheated) bossSound('arc-crack', { level: 0.6 });
+    // The metal's done: the shield's snapped shut on him (a hard clank), or there's none and his plates have vented (a hiss), for the shots to refer to.
+    if (metal.beat.now) {
+      bossSound(metal.beat.bare ? 'hydraulic-hiss-2' : 'floor-trap-2', { level: metal.beat.bare ? 0.55 : 0.7 });
+      fight.events.push({ type: 'shield', bare: metal.beat.bare });
+    }
     if (fight.mode === 'tow' || fight.mode === 'metal' || fight.mode === 'fire') aimAtTow(dt);
   }
   roundWreck(u);

@@ -138,6 +138,8 @@ export const rhythm = {
   fire: null as { land: (kind: Burst['kind']) => void; done: (hits: number) => void } | null,
   /** A shorter run of the boss's own (stage two's three): its points in order and whether they close, in place of a sigil. */
   run: null as Run | null,
+  /** Extra time (s) before a run's first circle lands: stage two's shots wait on the shield's beat, and a thumb that was holding a bead has to lift and go to it. */
+  lead: 0,
   /** Which of components/rhythm-looks is forced, over `?rhythm=` (null: that): the fire's brand. */
   look: null as number | null,
   bursts: [] as Burst[],
@@ -239,7 +241,7 @@ export function pressRhythm(on?: Circle) {
     // (Never the same sigil twice running.)
     r.sigil = (r.sigil + 1 + Math.floor(Math.random() * (SIGILS.length - 1))) % SIGILS.length;
     r.teaching = !r.taught;
-    r.nextAt = beatAfter(r.clock + RHYTHM.approach);
+    r.nextAt = beatAfter(r.clock + RHYTHM.approach + r.lead);
     spawn();
     return;
   }

@@ -29,7 +29,8 @@ function point(i: number, w: number, h: number) {
   // Round something on the view (the boss's shield): kept on it, clear of the bars above and the bike below.
   const round = rhythm.run?.at?.();
   if (round) {
-    const size = Math.min(w, h) * 0.1;
+    // (A finger's too thick for the edge: the circles stand further in, clear of the system's own edge gestures too.)
+    const size = Math.min(w, h) * (fingerPoints() ? 0.135 : 0.1);
     const x = Math.max(size, Math.min(w - size, (round.x + ux * round.r) / PIXEL));
     const y = Math.max(size + BARS / PIXEL, Math.min(h * 0.76, (round.y + uy * round.r) / PIXEL));
     return { x: x / w, y: y / h };
@@ -85,7 +86,8 @@ export function RhythmOverlay() {
       for (const c of rhythm.circles) {
         const d = Math.hypot(e.clientX - c.x * window.innerWidth, e.clientY - c.y * window.innerHeight);
         // (Pinned to something, it's as big as that says, and never too small for a finger.)
-        const reach = c.follow ? Math.max(c.follow().r * 1.25, 22) : radius * 1.5;
+        // (A finger's pad is wider than a pointer's tip, and lands off-centre: the reach is a good deal more than the circle.)
+        const reach = c.follow ? Math.max(c.follow().r * 1.25, 22) : radius * (e.pointerType === 'touch' ? 1.9 : 1.5);
         if (d < reach && (!best || c.at < best.at)) best = c;
       }
       if (best) pressRhythm(best);
