@@ -79,6 +79,13 @@ const GLOWS: Record<string, number> = {
 const GLOWS_CORE = ['Panel', 'Red', 'Led', 'Screen', 'Code', 'Heart', 'Fluid'];
 const CORE_KINDS = ['Panel', 'Red', 'Led', 'Screen', 'Code', 'Heart', 'Fluid', 'TankGlass', 'Mist'];
 
+/**
+ * The chrome city's needle spires (art/build-city2.py module_needle: 16 sides by 11 rings, so 176 vertices) stand tall and
+ * thin, and the road's mirror, a low-res reflector, drew each one's reflection as a column of chequered pixels down the road
+ * as it came near: so they're left out of the mirror (not out of the view). The skyline still stands.
+ */
+const NEEDLE_VERTS = 176;
+
 /** Which of each city's floors go before the next city's road comes in. */
 const FADING: Record<number, string[]> = { 1: ['Floor', 'Water'], 2: ['Water', 'Mist', 'Haze', 'Sand'] };
 /** Over how far they thin out, to nothing a little short of the join (m). */
@@ -338,6 +345,7 @@ function ZoneCity({ k, src }: { k: number; src: string }) {
         const kind = (o.material as Material).name;
         if (/Cable|Dark|Rust|Plate|Concrete|Steel|Specimen|Flesh|Sand/.test(kind)) o.layers.set(NO_MIRROR_LAYER);
       }
+      if (k === 1 && (from as InstancedMesh).isInstancedMesh && from.geometry.attributes.position.count === NEEDLE_VERTS) o.layers.set(NO_MIRROR_LAYER);
       o.castShadow = from.castShadow;
       o.receiveShadow = from.receiveShadow;
       o.renderOrder = from.renderOrder;
