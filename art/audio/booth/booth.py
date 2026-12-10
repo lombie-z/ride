@@ -20,6 +20,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1090,7 +1091,9 @@ def main():
     if a.rigcheck:
         return rigcheck(a.rigcheck, a.input, picks, a.latency, a.click_db)
 
-    paths = Paths()
+    # (A virtual run's takes are synthetic: they go to a temp folder, never among the real ones or into the game.)
+    scratch = Path(tempfile.mkdtemp(prefix="booth-virtual-")) if a.virtual else None
+    paths = Paths(scratch, config=scratch / "config.json") if scratch else Paths()
     engine = Engine(picks)
     try:
         if a.virtual:
