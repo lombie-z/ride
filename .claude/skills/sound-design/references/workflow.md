@@ -35,6 +35,8 @@ Hydrasynth  USB -> Mac    (MIDI)     L/R -> Scarlett line inputs 7, 8
 
 The Scarlett's inputs at 44.1 or 48 kHz: 1-4 mic/line/instrument, 5-8 line, 9-10 loopback (the computer's own audio, routed in Focusrite Control 2), 11-12 S/PDIF, 13-20 ADAT. [S: https://userguides.focusrite.com/hc/en-gb/articles/21616759197458-Scarlett-18i16-4th-Gen-Specifications] Those match the 20 the Mac reports.
 
+**On the Scarlett, December 2026** (`art/audio/booth/booth.py --rigcheck`): [T] a duplex `sounddevice` stream at 48 kHz opened ten of its inputs and its outputs 1-2 on one clock, with no frames lost over 5 s. The recording wasn't digital silence, so the app hosting the agent already had the microphone permission. Inputs 9-10 brought the playback of outputs 1-2 back bit for bit, 4296 frames after it was written; the stream reported 1440 in + 2852 out = 4292 (30 ms buffers). So the reported latency is the driver's round trip to within 4 frames; the converters aren't in it. The opsix was on inputs 7-8 that day, where only a noise floor near -96 dBFS peak was seen: nothing was played.
+
 Capture one synth with `capture.py --input Scarlett --pick 5,6`. **Whether ffmpeg's avfoundation input delivers all 20 channels has not been tested** (it opens the device, so it needs a go-ahead and may raise the permission prompt). `--pick` is written assuming it does. If it comes back stereo, it needs another route: PortAudio via the `sounddevice` package, or an Aggregate Device.
 
 For a layered take on one clock: put the Syntakt's outputs into Scarlett inputs 3 and 4 too, and record the Scarlett alone. USB and Scarlett are separate clocks, so two simultaneous ffmpeg captures would drift apart slowly and start at different times. [J]

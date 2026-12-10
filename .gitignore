@@ -69,3 +69,10 @@ art/renders/boss/
 # What the play-through bot leaves (art/qc/play.py)
 art/qc/out/
 art/qc/*.log
+
+# The booth (art/audio/booth): its decoded loops and encode work, and this machine's nudge and output
+art/audio/booth/.cache/
+art/audio/booth/config.json
+# The booth's raw two-pass recordings and discarded takes: large, and they stay on disk beside the takes
+art/audio/melodies/**/*.raw.wav
+art/audio/melodies/discarded/
