@@ -326,7 +326,8 @@ function ZoneBike({ k, env, buttonMaterials }: { k: number; env: Texture; button
       const m = (o as Mesh).material as (Material & Record<string, unknown>) | undefined;
       for (const v of Object.values(m ?? {})) if ((v as Texture)?.isTexture) textures.add(v as Texture);
     });
-    precompile(gl, scene, camera, world, true)
+    // (A road's mirror shows the chrome city's bike and the core's: components/three/zone-city.tsx, MIRROR.)
+    precompile(gl, scene, camera, world, k === 1 || k === 4 ? 'mirror' : 'view')
       .catch(() => {})
       .then(() => {
         if (!live) return;

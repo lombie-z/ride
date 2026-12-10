@@ -1,4 +1,5 @@
 import { type Camera, HalfFloatType, type InstancedMesh, type Mesh, type Object3D, type Scene, type WebGLRenderer, WebGLRenderTarget } from 'three';
+import { doors } from '@/lib/doors';
 import { ride } from '@/lib/ride';
 
 /** Whether what the press first draws (the hands, the lens blurring out, the speed blur coming in) is drawn once behind the loading screen (components/three/journey-canvas.tsx). */
@@ -9,9 +10,9 @@ let linear: WebGLRenderTarget | null = null;
 /**
  * The warm draws' pace: one no sooner than this after the last (ms), only once frames have run clean this long (ms), and only this many seconds into the ride (past the
  * get-on's own stalls). (A program's two draws, one into each kind of buffer, are two turns: together in one they were a frame of a quarter of a second, apart they're
- * half that each.)
+ * half that each.) Stood at a plaza or a door, where a short frame isn't seen, they come as fast as `still`.
  */
-const WARM = { apart: 750, calm: 300, after: 10 };
+const WARM = { apart: 750, calm: 300, after: 10, still: 150 };
 
 /**
  * Runs `work` with every light in the world counted, as it'll be on the ride (the bike's headlight and lamp hang in a group that's
@@ -67,9 +68,9 @@ async function linkNew(gl: WebGLRenderer) {
  * into the post's linear buffer (components/three/effects.tsx). (Compiled for the canvas's sRGB instead, every one was
  * compiled again on first sight, stalling that frame: 100 to 300 ms as a bike's morph began.) Resolves once they're
  * linked as well (see link()). With `ahead`, what's loaded on the ride (a city, a bike), its programs are then drawn once, a
- * program at a time (see warmAhead()).
+ * program at a time (see warmAhead()): 'mirror' if a road's mirror will show it too.
  */
-export function precompile(gl: WebGLRenderer, object: Object3D, camera: Camera, scene: Scene, ahead = false) {
+export function precompile(gl: WebGLRenderer, object: Object3D, camera: Camera, scene: Scene, ahead: false | 'view' | 'mirror' = false) {
   linear ??= new WebGLRenderTarget(1, 1);
   const before = gl.getRenderTarget();
   gl.setRenderTarget(linear);
@@ -79,7 +80,7 @@ export function precompile(gl: WebGLRenderer, object: Object3D, camera: Camera, 
     await linkNew(gl);
     // (Not waited for: the draws below go on in the background, a program at a time.)
     if (ahead)
-      warmAhead(gl, scene, camera, object).catch((error) => {
+      warmAhead(gl, scene, camera, object, ahead === 'mirror').catch((error) => {
         warmed.failed++;
         if (process.env.NODE_ENV === 'development') console.warn('warm draw failed', error);
       });
@@ -182,20 +183,27 @@ function kindsOf(gl: WebGLRenderer, root: Object3D) {
   return meshes;
 }
 
-/** Draws each kind of mesh under an object once (see warmDraw), a program at a time, while the ride's going smoothly. */
-async function warmAhead(gl: WebGLRenderer, world: Scene, camera: Camera, root: Object3D) {
+/**
+ * Draws each kind of mesh under an object once (see warmDraw), a program at a time, while the ride's going smoothly: into the view's kind of buffer first, all of them,
+ * then (`mirrored`: what a city's road mirror will show, the chrome city's and the core's) into the mirror's. (The hive's and the desert's have no mirror: drawn into
+ * its kind of buffer all the same, each of theirs was a tenth of a second for nothing, eleven in the first half minute of the desert.)
+ */
+async function warmAhead(gl: WebGLRenderer, world: Scene, camera: Camera, root: Object3D, mirrored: boolean) {
   watch();
   const kinds = kindsOf(gl, root);
-  warmed.queued += kinds.length * 2;
+  const targets = mirrored ? ([0, 1] as const) : ([0] as const);
+  warmed.queued += kinds.length * targets.length;
   if (process.env.NODE_ENV === 'development') (window as unknown as { __warm?: unknown }).__warm = warmed;
-  for (const mesh of kinds) {
-    for (const which of [0, 1] as const) {
+  for (const which of targets) {
+    for (const mesh of kinds) {
       for (;;) {
         const now = performance.now();
-        if (!document.hidden && ride.mounted && ride.drive.time >= WARM.after && now - lastWarm >= WARM.apart && now - slowAt >= WARM.calm) break;
+        const still = ride.transition.arrived || doors.current !== null;
+        const due = still ? now - lastWarm >= WARM.still : now - lastWarm >= WARM.apart && now - slowAt >= WARM.calm;
+        if (!document.hidden && ride.mounted && ride.drive.time >= WARM.after && due) break;
         await sleep(50);
       }
-      if (!mesh.parent) break;
+      if (!mesh.parent) continue;
       warmDraw(gl, world, camera, mesh, which);
       warmed.drawn++;
       lastWarm = performance.now();

@@ -385,7 +385,7 @@ function ZoneCity({ k, src }: { k: number; src: string }) {
       const m = (o as Mesh).material as (Material & Record<string, unknown>) | undefined;
       for (const v of Object.values(m ?? {})) if ((v as Texture)?.isTexture) textures.add(v as Texture);
     });
-    const compiled = precompile(gl, g, camera, world, true);
+    const compiled = precompile(gl, g, camera, world, MIRROR[k] > 0 ? 'mirror' : 'view');
     // (Only needed visible for that call. Left visible while it compiles it'd be drawn, stalling on those same programs.)
     g.visible = false;
     compiled
