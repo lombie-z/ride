@@ -46,3 +46,15 @@ body {
   user-select: none;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* The ticket slides in from above while the page loads (components/ticket.tsx, `?loading=b`). */
+@keyframes ticket-in {
+  from {
+    transform: translateY(-120%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ticket-in {
+    animation: ticket-in 0.7s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+  }
+}

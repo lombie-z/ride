@@ -7,7 +7,7 @@ import { Euler, PerspectiveCamera as Looker, MathUtils, type PerspectiveCamera a
 import { boss } from '@/lib/boss';
 import { course, courseAt, type Shot } from '@/lib/course';
 import { hallShown } from '@/lib/doors';
-import { BEATS, heroStageSize, journey, journeyProgress, landingAt, PRE_ROLL, TRACK_FRAMES } from '@/lib/journey';
+import { BEATS, heroStageSize, journey, journeyProgress, landingAt, PRE_ROLL, TRACK_FRAMES, warm } from '@/lib/journey';
 import { rhythm } from '@/lib/rhythm';
 import { ARRIVAL, anchors, CRUISE, ride } from '@/lib/ride';
 import { SECTION_TABLE, sectionAt, sections } from '@/lib/sections';
@@ -127,7 +127,7 @@ export function JourneyCamera() {
     let fov = HERO_FOV;
 
     const frames = track.current;
-    const scroll = journeyProgress();
+    const scroll = warm.at ?? journeyProgress();
     journey.sweep = Math.min(1, scroll / PRE_ROLL);
     const p = Math.max(0, (scroll - PRE_ROLL) / (1 - PRE_ROLL));
     journey.frame = p * TRACK_FRAMES;
