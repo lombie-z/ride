@@ -103,8 +103,9 @@ export class SpiderEyes {
     this.canvas = document.createElement('canvas');
     this.canvas.setAttribute('aria-hidden', 'true');
     this.canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;visibility:hidden;';
-    document.body.appendChild(this.canvas);
+    // (The renderer first: if there's no context to be had it throws, and no canvas is left in the page.)
     this.renderer = new WebGLRenderer({ canvas: this.canvas, alpha: true, antialias: false, stencil: false, powerPreference: 'high-performance' });
+    document.body.appendChild(this.canvas);
     this.renderer.setClearColor(0x000000, 0);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isLightDevice() ? 1.5 : 2));
     this.scene.matrixWorldAutoUpdate = false;

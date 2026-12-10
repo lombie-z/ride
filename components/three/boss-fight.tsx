@@ -2,7 +2,7 @@
 
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
-import { Euler, type Group, Matrix4, Object3D, Quaternion, Vector3, type WebGLRenderer } from 'three';
+import { type Camera, Euler, type Group, Matrix4, Object3D, Quaternion, Vector3, type WebGLRenderer } from 'three';
 import { drawHud } from '@/components/boss-hud';
 import { drawShield } from '@/components/boss-metal';
 import { PIXEL } from '@/components/trace-looks/shared';
@@ -54,7 +54,7 @@ const dummy = new Object3D();
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 /** Where the hand's point is, if the hands aren't in yet: low to that side of the eye. */
-function handPoint(camera: { position: Vector3; quaternion: Quaternion }, right: number, out: Vector3) {
+function handPoint(camera: Pick<Camera, 'position' | 'quaternion'>, right: number, out: Vector3) {
   return out
     .set(right * 0.3, -0.25, -0.7)
     .applyQuaternion(camera.quaternion)
@@ -856,7 +856,7 @@ function drawAltar(s: S, fx: Fx, dt: number) {
 
 const lockRound = { x: 0, y: 0 };
 /** Where he is on the view, for the mark. */
-function markHim(s: S, g: Group, camera: { projectionMatrix: Matrix4; matrixWorldInverse: Matrix4 }) {
+function markHim(s: S, g: Group, camera: Camera) {
   const tall = fight.copy ? 2.2 : 22;
   const mark = s.mark;
   m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -877,8 +877,8 @@ function markHim(s: S, g: Group, camera: { projectionMatrix: Matrix4; matrixWorl
   if (!on) {
     side.copy(fight.pos);
     g.localToWorld(side);
-    const toHim = side.sub((camera as unknown as Object3D).position);
-    forward.set(1, 0, 0).applyQuaternion((camera as unknown as Object3D).quaternion);
+    const toHim = side.sub(camera.position);
+    forward.set(1, 0, 0).applyQuaternion(camera.quaternion);
     mark.x = toHim.dot(forward) < 0 ? -1 : W + 1;
     mark.top = mark.bottom = H / 2;
   }
@@ -891,9 +891,7 @@ function markHim(s: S, g: Group, camera: { projectionMatrix: Matrix4; matrixWorl
   metal.at.bottom = mark.bottom;
   metal.at.on = on;
   // The taser's point on the view: where the arc starts.
-  here
-    .copy(bossHands.ready && bossHands.held ? bossHands.arc : handPoint(camera as unknown as { position: Vector3; quaternion: Quaternion }, -1, here))
-    .applyMatrix4(m4);
+  here.copy(bossHands.ready && bossHands.held ? bossHands.arc : handPoint(camera, -1, here)).applyMatrix4(m4);
   const inView = here.z < 1 && Math.abs(here.x) < 1 && Math.abs(here.y) < 1;
   // (Off the view, from its low left: the taser's hand's that side.)
   metal.hand.x = inView ? (here.x * 0.5 + 0.5) * W : W * 0.14;

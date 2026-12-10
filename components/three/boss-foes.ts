@@ -7,6 +7,7 @@ import {
   type Material,
   Matrix4,
   Mesh,
+  MeshPhysicalMaterial,
   type MeshStandardMaterial,
   type Object3D,
   type Quaternion,
@@ -320,7 +321,8 @@ export async function loadCopy(gl: WebGLRenderer, camera: Camera, world: Scene):
       m.transparent = true;
       m.depthWrite = false;
       m.opacity = kind === 'Glass' ? 0.3 : 0.55;
-      (m as unknown as { transmission: number }).transmission = 0;
+      // (A glb's glass can come as a physical material, with transmission.)
+      if (m instanceof MeshPhysicalMaterial) m.transmission = 0;
     }
     if (m.name.includes('Visor')) {
       m.emissiveIntensity = Math.max(m.emissiveIntensity, 10);

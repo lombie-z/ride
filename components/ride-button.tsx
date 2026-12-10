@@ -46,6 +46,7 @@ export function RideButton() {
     setLeaving(true);
     leavingTimer.current = window.setTimeout(() => setLeaving(false), LEAVE_ARMED);
   };
+  useEffect(() => () => clearTimeout(leavingTimer.current), []);
   // (What was remembered: read once on the client, so the first render matches the server's.)
   useEffect(() => setMuted(music.muted), []);
   const flipSound = () => {
