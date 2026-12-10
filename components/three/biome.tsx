@@ -8,18 +8,17 @@ import {
   type DirectionalLight,
   DoubleSide,
   type HemisphereLight,
+  type Light,
   type Material,
   type Mesh,
   MeshBasicMaterial,
   Mesh as MeshClass,
   type MeshPhysicalMaterial,
   type Object3D,
-  PerspectiveCamera,
   PMREMGenerator,
   ShaderMaterial,
   type Texture,
   Vector3,
-  WebGLRenderTarget,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { BEATS, devFlag, journey, landingAt, ledgeIn, NO_MIRROR_LAYER, RAINBOW_LAYER, smoothstep, toyPresence } from '@/lib/journey';
@@ -27,7 +26,8 @@ import { look } from '@/lib/look';
 import { FallStreaks } from './fall-streaks';
 import { landingMaterial } from './landing';
 import { useLandingReflections } from './landing-reflections';
-import { precompile } from './precompile';
+import { setStage } from './loading-progress';
+import { link, precompile, unlinked } from './precompile';
 import { rockMaterial } from './rock';
 import { SilhouetteOutline } from './silhouette-outline';
 import { bloomAt, SUN_POSITION } from './sky';
@@ -122,6 +122,9 @@ export function Biome({ onReady, onSun }: { onReady: () => void; onSun: (sun: Me
       const mesh = child as Mesh;
       if (!mesh.isMesh) return;
       const name = ownerName(mesh);
+      // The canyon below the landing is never drawn here (hidden each frame, left out of the shaders made behind the loading
+      // screen): its materials, and the scans they'd download, aren't made.
+      for (let up: Object3D | null = mesh; up; up = up.parent) if (up.name.startsWith('Landing') && !up.parent?.name.startsWith('Landing')) return;
       // Blender's cloud material glows white inside (for its fly-through); glTF carries that out as an emissive glow on
       // the whole surface, so drop it.
       const own = mesh.material as MeshPhysicalMaterial;
@@ -264,7 +267,7 @@ export function Biome({ onReady, onSun }: { onReady: () => void; onSun: (sun: Me
   // The landing's reeds reflect the landing itself, wet and glossy.
   useLandingReflections(scene, ['Reed'], 2);
   // Compile every shader and upload everything up front (with everything shown, so what appears later is included),
-  // then report ready once a frame has drawn: no stalls mid-scroll when something first comes into view.
+  // then report ready: no stalls mid-scroll when something first comes into view.
   const gl = useThree((s) => s.gl);
   const camera = useThree((s) => s.camera);
   const threeScene = useThree((s) => s.scene);
@@ -290,9 +293,25 @@ export function Biome({ onReady, onSun }: { onReady: () => void; onSun: (sun: Me
       for (const o of hidden) o.visible = false;
       for (const m of hiddenMaterials) m.visible = false;
     };
-    show();
-    // Never let the overlay hang on it: some browsers stall parallel shader compiles (e.g. in a background tab).
-    const settle = new Promise((resolve) => setTimeout(resolve, 3000));
+    // What this site never draws (FogDrog's canyon below the landing, the clay clouds, the lake and fall it replaced, the
+    // rainbow) is taken out of the scene while its shaders are made: each program is a cold compile of a second or two on a
+    // first visit, and none of these is ever used.
+    const dead: Object3D[] = [...below];
+    scene.traverse((o) => {
+      if (/^(Pool|Splash|FallMain|SkyCloud|Rainbow)/.test(o.name) && !/^(Pool|Splash|FallMain|SkyCloud|Rainbow)/.test(o.parent?.name ?? '')) dead.push(o);
+    });
+    const without = <T,>(work: () => T): T => {
+      const slots = dead.filter((o) => o.parent).map((o) => ({ o, parent: o.parent as Object3D, i: (o.parent as Object3D).children.indexOf(o) }));
+      for (const { o, parent } of slots) parent.remove(o);
+      try {
+        return work();
+      } finally {
+        for (const { o, parent, i } of slots.reverse()) {
+          parent.children.splice(i, 0, o);
+          o.parent = parent;
+        }
+      }
+    };
     // Textures still downloading (the scans and sky photo) are waited for, briefly, so they can be uploaded too.
     const textures = new Set<Texture>();
     threeScene.traverse((o) => {
@@ -309,44 +328,62 @@ export function Biome({ onReady, onSun }: { onReady: () => void; onSun: (sun: Me
           })
       )
     );
-    Promise.race([Promise.all([precompile(gl, threeScene, camera, threeScene), loaded]), settle])
+    const patience = new Promise((resolve) => setTimeout(resolve, 8000));
+    // Each part of the scene in turn: its programs made (everything shown while that's done, then hidden again at once, so
+    // no frame is drawn in between), then every one linked, a few at a time with a breath between (the loading screen's
+    // progress), rather than all in the first frame that draws them, which waits on one link after another: a cold compile
+    // can run to many seconds.
+    const parts = threeScene.children.filter((o) => !(o as Light).isLight);
+    const weight = (o: Object3D) => {
+      let n = 1;
+      o.traverse((c) => {
+        if ((c as Mesh).material) n++;
+      });
+      return n;
+    };
+    const total = parts.reduce((sum, o) => sum + weight(o), 0);
+    const linkAll = async () => {
+      let breathed = performance.now();
+      let linked = 0;
+      for (const part of parts) {
+        if (!live) return;
+        show();
+        without(() => precompile(gl, part, camera, threeScene)).catch(() => {});
+        restore();
+        for (let p = unlinked(gl)[0]; p; p = unlinked(gl)[0]) {
+          link(p);
+          if (performance.now() - breathed > 30) {
+            await new Promise((resolve) => {
+              if (!document.hidden) requestAnimationFrame(resolve);
+              setTimeout(resolve, document.hidden ? 0 : 100);
+            });
+            breathed = performance.now();
+          }
+        }
+        linked += weight(part);
+        setStage('link', linked / total);
+      }
+    };
+    Promise.race([loaded, patience])
+      .then(linkAll)
       .catch(() => {})
       .then(() => {
         if (!live) return;
-        // Draw everything once, off screen, from high above the canyon: every mesh, texture and shadow shader goes up
-        // to the graphics card now rather than the first time it scrolls into view (a visible hitch mid-scroll).
+        // (Every mesh and shadow goes up to the graphics card on the tour's frames, journey-canvas.tsx; the textures now.)
         show();
         for (const t of textures) if (t.image) gl.initTexture(t);
-        const target = new WebGLRenderTarget(64, 64);
-        const overview = new PerspectiveCamera(100, 1, 0.1, 2000);
-        overview.position.set(-40, 40, 0);
-        overview.lookAt(0, -10, 0);
-        overview.updateMatrixWorld();
-        // (Every layer, so the rainbow's included.)
-        overview.layers.enableAll();
-        const previous = gl.getRenderTarget();
-        gl.shadowMap.needsUpdate = true;
-        gl.setRenderTarget(target);
-        gl.render(threeScene, overview);
-        // And the planter's materials as they'll be while it fades out.
-        for (const m of toyMaterials) m.transparent = true;
-        gl.render(threeScene, overview);
-        for (const m of toyMaterials) m.transparent = false;
-        gl.setRenderTarget(previous);
-        target.dispose();
         // The prefiltering shaders the landing's reflection capture uses (components/three/landing-reflections.ts).
         // (Kept, not disposed: its programs are still compiling in the background, and they're shared by program cache.)
         new PMREMGenerator(gl).compileCubemapShader();
         restore();
-        requestAnimationFrame(() => requestAnimationFrame(() => live && onReady()));
-        // rAF doesn't run in a hidden tab; report anyway so it's ready when the tab comes back.
-        setTimeout(() => live && onReady(), 600);
+        setStage('link', 1);
+        if (live) onReady();
       });
     return () => {
       live = false;
       restore();
     };
-  }, [gl, camera, threeScene, onReady, toyMaterials]);
+  }, [gl, camera, threeScene, onReady, scene, below]);
   useEffect(() => {
     if (sun.current) onSun(sun.current);
   }, [onSun]);

@@ -2,9 +2,9 @@
 
 import { PerformanceMonitor, SoftShadows, useProgress } from '@react-three/drei';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { type RefObject, Suspense, useEffect, useRef, useState } from 'react';
+import { type RefObject, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { Mesh } from 'three';
-import { BEATS, devFlag as flag, isLightDevice, journey, landingAt, pixelSize } from '@/lib/journey';
+import { BEATS, devFlag as flag, isLightDevice, journey, landingAt, pixelSize, warm } from '@/lib/journey';
 import { ride } from '@/lib/ride';
 import { Bike } from './bike';
 import { Biome } from './biome';
@@ -15,6 +15,7 @@ import { DriveStreet } from './drive';
 import { Effects } from './effects';
 import { HoloMap } from './holomap';
 import { JourneyCamera } from './journey-camera';
+import { loadingValue, onLoading, setStage } from './loading-progress';
 import { PortalLoader } from './portal';
 import { SectionFx } from './section-fx';
 import { Sky } from './sky';
@@ -22,20 +23,53 @@ import { StartAt } from './start-at';
 import { Weather } from './weather';
 import { ZoneCityLoader } from './zone-city';
 
-/** Download progress (0-100) of the model and decoder, for the loading overlay. */
+/** The loading screen's progress (0-100): the downloads, every shader linked, the tour (components/three/loading-progress.ts). */
 function Progress({ onProgress }: { onProgress: (progress: number) => void }) {
   // (Subscribed outside React's render and passed on a tick later: the loader reports progress while the models'
   // components are rendering, and updating another component then is an error.)
   useEffect(() => {
     let live = true;
-    const pass = (progress: number) => queueMicrotask(() => live && onProgress(progress));
-    pass(useProgress.getState().progress);
-    const stop = useProgress.subscribe((s) => pass(s.progress));
+    const pass = () => queueMicrotask(() => live && onProgress(loadingValue() * 100));
+    setStage('download', useProgress.getState().progress / 100);
+    const stopDownloads = useProgress.subscribe((s) => setStage('download', s.progress / 100));
+    const stopLoading = onLoading(pass);
+    pass();
     return () => {
       live = false;
-      stop();
+      stopDownloads();
+      stopLoading();
     };
   }, [onProgress]);
+  return null;
+}
+
+/**
+ * Before the loading screen lifts, a tour of the scroll: the camera is stood at views along it, a few frames each, so every
+ * shader the first scroll will want (the post effects switching in and out, the mirror, the pixel resolution) is made
+ * and every frame's first draw is done while nobody's watching, rather than mid-scroll.
+ */
+const STOPS = [0, 0.03, 0.06, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.78, 0.85, 0.95, 1];
+const HOLD = 3;
+function Tour({ onDone }: { onDone: () => void }) {
+  const at = useRef({ i: 0, held: 0, tail: 0 });
+  useFrame(() => {
+    const s = at.current;
+    if (s.i < STOPS.length) {
+      warm.at = STOPS[s.i];
+      if (++s.held >= HOLD) {
+        s.held = 0;
+        s.i++;
+        setStage('tour', s.i / (STOPS.length + 1));
+      }
+      return;
+    }
+    // Back on the hero a few frames, so it's what's on screen as the loading screen lifts.
+    warm.at = null;
+    if (++s.tail >= 6) {
+      setStage('tour', 1);
+      onDone();
+    }
+  }, -3);
   return null;
 }
 
@@ -110,6 +144,24 @@ function PixelSwitch({ pixel, dpr, full, setDpr }: { pixel: number; dpr: number;
 }
 
 export default function JourneyCanvas({ onReady, onProgress }: { onReady: () => void; onProgress: (progress: number) => void }) {
+  // No frames drawn while the shaders link behind the loading screen (a drawn frame waits on each link in turn).
+  const [live, setLive] = useState(false);
+  const [touring, setTouring] = useState(false);
+  const done = useRef(false);
+  const finish = useCallback(() => {
+    if (done.current) return;
+    done.current = true;
+    warm.at = null;
+    setTouring(false);
+    onReady();
+  }, [onReady]);
+  const linked = useCallback(() => {
+    setLive(true);
+    // (No frames run in a hidden tab: report ready anyway, so it's ready when the tab comes back.)
+    if (document.hidden) finish();
+    else setTouring(true);
+    setTimeout(finish, 60000);
+  }, [finish]);
   const [sun, setSun] = useState<Mesh | null>(null);
   const [light] = useState(isLightDevice);
   const [pixel] = useState(pixelSize);
@@ -120,6 +172,7 @@ export default function JourneyCanvas({ onReady, onProgress }: { onReady: () => 
   const wanted = useRef(maxDpr);
   return (
     <Canvas
+      frameloop={live ? 'always' : 'never'}
       shadows={!flag('noshadow')}
       flat
       dpr={dpr}
@@ -137,11 +190,12 @@ export default function JourneyCanvas({ onReady, onProgress }: { onReady: () => 
       <ShadowBudget />
       {!flag('nosoft') && <SoftShadows size={42} samples={light ? 6 : 10} focus={0.35} />}
       <Progress onProgress={onProgress} />
+      {touring && <Tour onDone={finish} />}
       {process.env.NODE_ENV === 'development' && <Expose />}
       <JourneyCamera />
       <Sky sun={sun} />
       <Suspense fallback={null}>
-        <Biome onReady={onReady} onSun={setSun} />
+        <Biome onReady={linked} onSun={setSun} />
         {!flag('nocity') && <City />}
         {!flag('noweather') && <Weather />}
         {!flag('nobike') && <Bike />}

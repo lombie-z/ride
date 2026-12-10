@@ -37,6 +37,13 @@ export const journey = {
 };
 
 /**
+ * The loading screen's tour (components/three/journey-canvas.tsx): while it runs, the camera is put at this share of the
+ * scroll (0 to 1) instead of where the page is, so every view the first scroll will show has been drawn once, and its
+ * shaders made, behind the screen. Null the rest of the time.
+ */
+export const warm: { at: number | null } = { at: null };
+
+/**
  * The scroll's first stretch (a share of the whole) holds the camera on the hero while a pixel sweep runs over it
  * (pixel mode, components/three/pixel-sweep.ts); the camera's journey runs over the rest.
  */
