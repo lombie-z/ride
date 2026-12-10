@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { journey, smoothstep } from '@/lib/journey';
+import { journey, smoothstep, warm } from '@/lib/journey';
 import { cn } from '@/lib/utils';
 
 // The way in: a black cinema ticket in the top right, printed in phosphor green, the film struck out and "Scroll to
@@ -341,7 +341,8 @@ export function Ticket({ printing }: { printing?: number }) {
     let raf = 0;
     const tick = () => {
       raf = requestAnimationFrame(tick);
-      const s = journey.sweep;
+      // (Not while the loading screen's tour is putting the camera down the scroll.)
+      const s = warm.at === null ? journey.sweep : 0;
       const p = printed.current ?? 1;
       if (s === last && p === lastPrinted) return;
       last = s;
