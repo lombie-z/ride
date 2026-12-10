@@ -274,6 +274,28 @@ function drawTaser(g: G, scale: number, now: number) {
     g.globalAlpha = 0.85;
     g.fillStyle = '#cfe9ff';
     for (let i = 0; i < 4; i++) g.fillRect(Math.round(ex + (rand() - 0.5) * 9), Math.round(ey + (rand() - 0.5) * 9), 1, 1);
+    // At the sight, where the eye is: a few dry blue sparks that won't catch, leaning to the nearest bead if it's only just out of reach.
+    let lx = 0;
+    let ly = 0;
+    if (metal.lean.d < 3 * ARC_REACH * (p.touch ? 1.6 : 1)) {
+      const bx = metal.lean.x * scale - px;
+      const by = metal.lean.y * scale - py;
+      const bd = Math.hypot(bx, by) || 1;
+      lx = (bx / bd) * 7;
+      ly = (by / bd) * 7;
+    }
+    const spread = Math.round((byFinger() ? 13 : 7) * scale * 0.5) + 2;
+    for (let i = 0; i < 9; i++) {
+      if (rand() < 0.3) continue;
+      const a = rand() * Math.PI * 2;
+      const r = rand() * spread;
+      const sx = Math.round(px + Math.cos(a) * r + (i < 4 ? lx : 0));
+      const sy = Math.round(py + Math.sin(a) * r + (i < 4 ? ly : 0));
+      g.globalAlpha = 1;
+      g.fillStyle = i % 3 ? '#cfe9ff' : '#5a8cff';
+      g.fillRect(sx, sy, 3, 2);
+      g.fillRect(sx + (rand() < 0.5 ? 3 : -2), sy + 2, 2, 3);
+    }
     g.globalAlpha = 1;
   }
   if (metal.over) {
@@ -330,7 +352,9 @@ function drawTaser(g: G, scale: number, now: number) {
 /** The heat past which the arc and its ring warn. */
 const HOT = 0.7;
 /** The sputter's length at most (units), how long a dead press shows and the recovery's flash (s). */
-const SPUTTER = 16;
+const SPUTTER = 30;
+/** The arc's reach (units, as lib/boss-metal.ts has it): a miss this near a bead leans to it. */
+const ARC_REACH = 10;
 const DUD = 0.3;
 const BACK = 0.4;
 

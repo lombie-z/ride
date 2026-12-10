@@ -61,6 +61,8 @@ export const metal = {
   arcing: false,
   /** Held with nothing in reach: a weak spit that falls short. A dead press on the locked-out taser: seconds since. Seconds since it came back. Last frame's hold, for the press. */
   sputter: false,
+  /** The nearest bead to a miss (units), and how far off its edge: for the fizz to lean toward. */
+  lean: { x: 0, y: 0, d: 1e9 },
   dud: 9,
   back: 9,
   was: false,
@@ -212,6 +214,11 @@ function updateArc(dt: number, unit: number, px: number, py: number, held: boole
   }
   if (!first) {
     metal.sputter = true;
+    metal.lean.d = 1e9;
+    for (const b of metal.beads) {
+      const d = Math.hypot(b.x - px, b.y - py) - b.r;
+      if (d < metal.lean.d && inView(b)) Object.assign(metal.lean, { x: b.x, y: b.y, d });
+    }
     return;
   }
   metal.arcing = true;
