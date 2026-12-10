@@ -102,6 +102,7 @@ export function drawMetal(g: G, w: number, h: number, now: number) {
     g.fillStyle = ink;
     for (let a = 0; a < arcs.length; a += 4) jagged(g, arcs[a] * scale, arcs[a + 1] * scale, arcs[a + 2] * scale, arcs[a + 3] * scale, thick, 4);
   }
+  drawTaser(g, scale, now);
   drawBeat(g, scale);
   if (fight.mode !== 'metal' && metal.heat <= 0) return;
   const p = fight.pointer;
@@ -245,8 +246,117 @@ function drawBeat(g: G, scale: number) {
   }
 }
 
+/**
+ * What a press does when it isn't an arc, so it's never nothing. Held with nothing in reach: a thin dim spit from the taser that dies a short way out, sparks at its end (the miss is about
+ * distance). Locked out: the hand's ring fills as it cools, with smoke off it; a press is a red cross on the sight and a spit at the hand; and when it's back, a white ring leaves each.
+ */
+function drawTaser(g: G, scale: number, now: number) {
+  if (!metal.on && metal.heat <= 0) return;
+  const p = fight.pointer;
+  // (The hand's low in the view's corner when it's off it: its gauge is kept whole.)
+  const hx = Math.round(Math.min(Math.max(metal.hand.x / PIXEL, 20), g.canvas.width - 20));
+  const hy = Math.round(Math.min(Math.max(metal.hand.y / PIXEL, 20), g.canvas.height - 20));
+  const px = Math.round(p.x / PIXEL);
+  const py = Math.round(p.y / PIXEL);
+  const rand = Math.random;
+  if (metal.sputter && p.live) {
+    const d = Math.hypot(px - hx, py - hy) || 1;
+    // (Only so far, whatever the miss: about the arc's own jump, a fraction of the way.)
+    const len = Math.min(d * 0.45, SPUTTER * scale);
+    const ex = hx + ((px - hx) / d) * len;
+    const ey = hy + ((py - hy) / d) * len;
+    if (rand() < 0.8) {
+      g.globalAlpha = 0.7;
+      g.fillStyle = '#3f78ff';
+      jagged(g, hx, hy, ex, ey, 2, 3);
+    }
+    // Where it gives out.
+    g.globalAlpha = 0.85;
+    g.fillStyle = '#cfe9ff';
+    for (let i = 0; i < 4; i++) g.fillRect(Math.round(ex + (rand() - 0.5) * 9), Math.round(ey + (rand() - 0.5) * 9), 1, 1);
+    // At the sight, where the eye is: a few dry blue sparks that won't catch, leaning to the nearest bead if it's only just out of reach.
+    let lx = 0;
+    let ly = 0;
+    if (metal.lean.d < 3 * ARC_REACH * (p.touch ? 1.6 : 1)) {
+      const bx = metal.lean.x * scale - px;
+      const by = metal.lean.y * scale - py;
+      const bd = Math.hypot(bx, by) || 1;
+      lx = (bx / bd) * 7;
+      ly = (by / bd) * 7;
+    }
+    const spread = Math.round((byFinger() ? 13 : 7) * scale * 0.5) + 2;
+    for (let i = 0; i < 9; i++) {
+      if (rand() < 0.3) continue;
+      const a = rand() * Math.PI * 2;
+      const r = rand() * spread;
+      const sx = Math.round(px + Math.cos(a) * r + (i < 4 ? lx : 0));
+      const sy = Math.round(py + Math.sin(a) * r + (i < 4 ? ly : 0));
+      g.globalAlpha = 1;
+      g.fillStyle = i % 3 ? '#cfe9ff' : '#5a8cff';
+      g.fillRect(sx, sy, 3, 2);
+      g.fillRect(sx + (rand() < 0.5 ? 3 : -2), sy + 2, 2, 3);
+    }
+    g.globalAlpha = 1;
+  }
+  if (metal.over) {
+    // The hand's gauge: what the taser's got left to cool, white-hot to red as it fills; smoke rising off the prongs.
+    const cool = 1 - metal.heat;
+    const ink = cool < 0.4 ? RED : cool < 0.75 ? AMBER : '#fff2d0';
+    dotRing(g, hx, hy, 15, 1, KEY, 2);
+    dotRing(g, hx, hy, 17, 1, KEY, 2);
+    dotRing(g, hx, hy, 16, 1, 'rgba(120, 140, 170, 0.5)', 2);
+    dotRing(g, hx, hy, 16, cool, ink, 2);
+    g.fillStyle = '#7a8aa8';
+    for (let i = 0; i < 5; i++) {
+      const k = (now * 0.9 + i * 0.2) % 1;
+      g.globalAlpha = 0.7 * (1 - k);
+      g.fillRect(hx + Math.round(Math.sin(i * 2.7 + k * 5) * 4), hy - 6 - Math.round(k * 30), 3, 3);
+    }
+    g.globalAlpha = 1;
+  }
+  if (metal.dud < DUD && p.live) {
+    const k = metal.dud / DUD;
+    g.globalAlpha = 1 - k;
+    g.fillStyle = RED;
+    const r = 7 + Math.round(k * 9);
+    // (On a dark keyline, so it's not lost against the sight's own red.)
+    for (const [ink, grow] of [
+      [KEY, 1],
+      [RED, 0],
+    ] as const) {
+      g.fillStyle = ink;
+      for (let i = 0; i < r; i++) {
+        for (const [sx, sy] of [
+          [-1, -1],
+          [1, -1],
+          [-1, 1],
+          [1, 1],
+        ])
+          g.fillRect(px + sx * (3 + i) - 1 - grow, py + sy * (3 + i) - 1 - grow, 2 + grow * 2, 2 + grow * 2);
+      }
+    }
+    // (And a dead spit at the taser: two sparks, no line.)
+    g.fillStyle = '#ffb300';
+    for (let i = 0; i < 3; i++) g.fillRect(Math.round(hx + (rand() - 0.5) * 12), Math.round(hy + (rand() - 0.5) * 12), 1, 1);
+    g.globalAlpha = 1;
+  }
+  if (metal.back < BACK) {
+    const k = metal.back / BACK;
+    g.globalAlpha = 1 - k;
+    dotRing(g, hx, hy, 6 + k * 26 * scale, 1, '#ffffff', 2);
+    if (p.live) dotRing(g, px, py, 12 + k * 30 * scale, 1, '#ffffff', 2);
+    g.globalAlpha = 1;
+  }
+}
+
 /** The heat past which the arc and its ring warn. */
 const HOT = 0.7;
+/** The sputter's length at most (units), how long a dead press shows and the recovery's flash (s). */
+const SPUTTER = 30;
+/** The arc's reach (units, as lib/boss-metal.ts has it): a miss this near a bead leans to it. */
+const ARC_REACH = 10;
+const DUD = 0.3;
+const BACK = 0.4;
 
 // --- The shield ------------------------------------------------------------------------------------------------------------------------------------------------
 
