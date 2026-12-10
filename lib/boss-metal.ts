@@ -30,6 +30,8 @@ export const metal = {
   /** Showing how: 1 the one bead, 2 the few, 0 not; that it's been shown (it stays shown, restarts included); how fast the ride's let run. */
   teach: 0,
   taught: false,
+  /** How long this step's been up without being done (s): the ghost's clock. It starts again when the arc stops short. */
+  shown: 0,
   slow: 1,
   /** A round's going, its time, its number, and that it's over, how far the shield's come clean (0 to 1). */
   on: false,
@@ -71,6 +73,7 @@ function teachBead(x: number, y: number, r: number) {
 
 function teachStep(step: number) {
   metal.teach = step;
+  metal.shown = 0;
   const x = metal.at.on ? metal.at.x / (window.innerWidth / metal.W) : metal.W / 2;
   const y = metal.at.on ? (metal.at.top + metal.at.bottom) / 2 / (window.innerWidth / metal.W) : metal.H * 0.4;
   // (Up and to a side of him, clear of the bars, and in from the view's edge.)
@@ -201,6 +204,7 @@ export function updateMetal(dt: number, w: number, h: number, pointer: { x: numb
     }
     metal.t += dt;
     updateArc(dt, unit, pointer.x / unit, pointer.y / unit, pointer.held, pointer.touch);
+    metal.shown = metal.arcing ? 0 : metal.shown + dt;
     if (!metal.beads.length) {
       if (metal.teach === 1) teachStep(2);
       else {

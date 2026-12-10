@@ -406,7 +406,6 @@ function dashToAltar() {
   foePlan.decided.clear();
   blend.t = 1;
   setFoe('altar');
-  say('HE GOES TO THE ALTAR');
 }
 
 function dashBack() {
@@ -827,7 +826,6 @@ function startFire() {
         else {
           hurtFoe(SHOTS.shielded + (hit === 'fell' ? SHOTS.falls : 0));
           bossSound(hit === 'fell' ? 'armour-break-3' : some('armour-break-1', 'armour-break-2'), { level: hit === 'fell' ? 0.9 : 0.5 });
-          if (hit === 'fell') say('SHIELD OFF');
         }
       } else hurtFoe(kind === 'perfect' ? T.perfect : T.good);
       fight.events.push({ type: 'hit', kind });
@@ -839,8 +837,7 @@ function startFire() {
     },
   };
   pressRhythm();
-  if (two) say('BREAK THE SHIELD');
-  else bossCue('FIRE');
+  if (!two) bossCue('FIRE');
 }
 
 function stopFire() {
@@ -1067,12 +1064,8 @@ function branchesOf(sp: Split, level: number, foeLevel: number): Branch[] {
 
 /** The one thing to do to get a shot at him: fire starts by itself once he's in range. */
 function goalNow() {
-  if (fight.stage === 'two') {
-    if (fight.mode !== 'metal' || metal.teach) return '';
-    if (metal.over) return 'TASER OVERHEATED';
-    if (metal.round > 1 || metal.done) return '';
-    return metal.heat > 0.55 ? 'LET GO TO COOL IT' : 'STOP IT REACHING HIM';
-  }
+  // (Stage two's said without words: components/boss-metal.ts.)
+  if (fight.stage === 'two') return '';
   if (fight.mode !== 'chase' || fight.foe === 'gone' || fight.foe === 'altar' || fight.foe === 'altarRun' || trace.teaching) return '';
   const T = tune();
   if (!boss.me) return '';
@@ -1253,7 +1246,6 @@ function begin(stage: StageId, why: 'start' | 'advance' | 'restart') {
   pose();
   if (stage === 'two') {
     showGroup('Wreck', true);
-    say('THE RIDER');
   }
 }
 

@@ -426,6 +426,7 @@ with sync_playwright() as p:
     b.on('disconnected', lambda *_: print('BROWSER DISCONNECTED', flush=True))
     page.on('response', aud)
     page.add_init_script(INIT)
+    page.add_init_script("document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = 'nextjs-portal { display: none !important; }'; document.head.append(s); })")
     page.goto(f'http://localhost:{A.port}/' + A.start, wait_until='domcontentloaded', timeout=180000)
     R = Run(page, errors)
     if A.touch or A.throttle: R.cdp = ctx.new_cdp_session(page)
