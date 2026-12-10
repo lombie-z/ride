@@ -3,8 +3,8 @@ import { ride } from '@/lib/ride';
 
 let linear: WebGLRenderTarget | null = null;
 
-/** The warm draws' pace: a program no sooner than this after the last (ms), and only once frames have run clean this long (ms). */
-const WARM = { apart: 1500, calm: 400 };
+/** The warm draws' pace: a program no sooner than this after the last (ms), only once frames have run clean this long (ms), and only this many seconds into the ride (past the get-on's own stalls). */
+const WARM = { apart: 1500, calm: 400, after: 10 };
 
 /**
  * Runs `work` with every light in the world counted, as it'll be on the ride (the bike's headlight and lamp hang in a group that's
@@ -155,14 +155,15 @@ function warmDraw(gl: WebGLRenderer, world: Scene, camera: Camera, mesh: Mesh) {
   }
 }
 
-/** The meshes under an object, one for each kind of draw (a material, its vertex layout, instanced or not). */
-function kindsOf(root: Object3D) {
+/** The meshes under an object, one for each program (the first draw of a program is what stalls; a mesh of its own layout after it is cheap). */
+function kindsOf(gl: WebGLRenderer, root: Object3D) {
   const seen = new Set<string>();
   const meshes: Mesh[] = [];
   root.traverse((o) => {
     const m = o as Mesh;
     if (!m.isMesh || m.type === 'Reflector' || !m.material || Array.isArray(m.material)) return;
-    const kind = `${m.material.uuid}|${(m as InstancedMesh).isInstancedMesh ? 'i' : ''}|${Object.keys(m.geometry.attributes).join()}`;
+    const program = (gl.properties.get(m.material) as { currentProgram?: { id: number } }).currentProgram;
+    const kind = program ? `p${program.id}` : `${m.material.uuid}|${(m as InstancedMesh).isInstancedMesh ? 'i' : ''}`;
     if (seen.has(kind)) return;
     seen.add(kind);
     meshes.push(m);
@@ -173,10 +174,10 @@ function kindsOf(root: Object3D) {
 /** Draws each kind of mesh under an object once (see warmDraw), a program at a time, while the ride's going smoothly. */
 async function warmAhead(gl: WebGLRenderer, world: Scene, camera: Camera, root: Object3D) {
   watch();
-  for (const mesh of kindsOf(root)) {
+  for (const mesh of kindsOf(gl, root)) {
     for (;;) {
       const now = performance.now();
-      if (!document.hidden && ride.mounted && now - lastWarm >= WARM.apart && now - slowAt >= WARM.calm) break;
+      if (!document.hidden && ride.mounted && ride.drive.time >= WARM.after && now - lastWarm >= WARM.apart && now - slowAt >= WARM.calm) break;
       await sleep(100);
     }
     if (!mesh.parent) continue;
