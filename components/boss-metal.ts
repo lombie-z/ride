@@ -253,8 +253,9 @@ function drawBeat(g: G, scale: number) {
 function drawTaser(g: G, scale: number, now: number) {
   if (!metal.on && metal.heat <= 0) return;
   const p = fight.pointer;
-  const hx = Math.round(metal.hand.x / PIXEL);
-  const hy = Math.round(metal.hand.y / PIXEL);
+  // (The hand's low in the view's corner when it's off it: its gauge is kept whole.)
+  const hx = Math.round(Math.min(Math.max(metal.hand.x / PIXEL, 20), g.canvas.width - 20));
+  const hy = Math.round(Math.min(Math.max(metal.hand.y / PIXEL, 20), g.canvas.height - 20));
   const px = Math.round(p.x / PIXEL);
   const py = Math.round(p.y / PIXEL);
   const rand = Math.random;
@@ -264,10 +265,10 @@ function drawTaser(g: G, scale: number, now: number) {
     const len = Math.min(d * 0.45, SPUTTER * scale);
     const ex = hx + ((px - hx) / d) * len;
     const ey = hy + ((py - hy) / d) * len;
-    if (rand() < 0.72) {
-      g.globalAlpha = 0.55;
+    if (rand() < 0.8) {
+      g.globalAlpha = 0.7;
       g.fillStyle = '#3f78ff';
-      jagged(g, hx, hy, ex, ey, 1, 3);
+      jagged(g, hx, hy, ex, ey, 2, 3);
     }
     // Where it gives out.
     g.globalAlpha = 0.85;
@@ -279,15 +280,15 @@ function drawTaser(g: G, scale: number, now: number) {
     // The hand's gauge: what the taser's got left to cool, white-hot to red as it fills; smoke rising off the prongs.
     const cool = 1 - metal.heat;
     const ink = cool < 0.4 ? RED : cool < 0.75 ? AMBER : '#fff2d0';
-    dotRing(g, hx, hy, 9, 1, KEY, 2);
-    dotRing(g, hx, hy, 11, 1, KEY, 2);
-    dotRing(g, hx, hy, 10, 1, 'rgba(120, 140, 170, 0.5)', 2);
-    dotRing(g, hx, hy, 10, cool, ink, 2);
+    dotRing(g, hx, hy, 15, 1, KEY, 2);
+    dotRing(g, hx, hy, 17, 1, KEY, 2);
+    dotRing(g, hx, hy, 16, 1, 'rgba(120, 140, 170, 0.5)', 2);
+    dotRing(g, hx, hy, 16, cool, ink, 2);
     g.fillStyle = '#7a8aa8';
     for (let i = 0; i < 5; i++) {
       const k = (now * 0.9 + i * 0.2) % 1;
       g.globalAlpha = 0.7 * (1 - k);
-      g.fillRect(hx + Math.round(Math.sin(i * 2.7 + k * 5) * 3), hy - 3 - Math.round(k * 22), 2, 2);
+      g.fillRect(hx + Math.round(Math.sin(i * 2.7 + k * 5) * 4), hy - 6 - Math.round(k * 30), 3, 3);
     }
     g.globalAlpha = 1;
   }
@@ -295,15 +296,22 @@ function drawTaser(g: G, scale: number, now: number) {
     const k = metal.dud / DUD;
     g.globalAlpha = 1 - k;
     g.fillStyle = RED;
-    const r = 4 + Math.round(k * 6);
-    for (let i = 0; i < r; i++) {
-      for (const [sx, sy] of [
-        [-1, -1],
-        [1, -1],
-        [-1, 1],
-        [1, 1],
-      ])
-        g.fillRect(px + sx * (3 + i) - 1, py + sy * (3 + i) - 1, 2, 2);
+    const r = 7 + Math.round(k * 9);
+    // (On a dark keyline, so it's not lost against the sight's own red.)
+    for (const [ink, grow] of [
+      [KEY, 1],
+      [RED, 0],
+    ] as const) {
+      g.fillStyle = ink;
+      for (let i = 0; i < r; i++) {
+        for (const [sx, sy] of [
+          [-1, -1],
+          [1, -1],
+          [-1, 1],
+          [1, 1],
+        ])
+          g.fillRect(px + sx * (3 + i) - 1 - grow, py + sy * (3 + i) - 1 - grow, 2 + grow * 2, 2 + grow * 2);
+      }
     }
     // (And a dead spit at the taser: two sparks, no line.)
     g.fillStyle = '#ffb300';
