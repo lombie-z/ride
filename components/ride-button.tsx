@@ -331,7 +331,7 @@ export function RideButton() {
           aria-label={muted ? 'Turn the music on' : 'Turn the music off'}
           aria-pressed={!muted}
           onClick={flipSound}
-          className="pointer-events-auto absolute right-4 bottom-4 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-black/55 text-[#9dff7a] outline-none backdrop-blur-sm focus-visible:ring-2 focus-visible:ring-[#7dff6a]"
+          className="pointer-events-auto absolute right-4 bottom-4 flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-black/55 text-[#9dff7a] outline-none backdrop-blur-sm focus-visible:ring-2 focus-visible:ring-[#7dff6a]"
         >
           <svg
             viewBox="0 0 24 24"
@@ -351,7 +351,7 @@ export function RideButton() {
       )}
       {/* The way off, in the corner by the sound: quiet, a tap to ask and a tap beside it to go. */}
       {fighting && (
-        <div className="pointer-events-none absolute right-16 bottom-4 flex h-11 items-center gap-1.5 font-mono text-[#9dff7a] text-xs">
+        <div className="pointer-events-none absolute right-[68px] bottom-4 flex h-11 items-center gap-1.5 font-mono text-[#9dff7a] text-xs">
           {leaving && (
             <button
               type="button"
@@ -373,7 +373,7 @@ export function RideButton() {
               leaveDown.current = performance.now();
             }}
             onClick={armLeave}
-            className={`pointer-events-auto flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-black/55 outline-none backdrop-blur-sm transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#7dff6a] ${leaving ? 'opacity-100' : 'opacity-55'}`}
+            className={`pointer-events-auto flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-black/55 outline-none backdrop-blur-sm transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#7dff6a] ${leaving ? 'opacity-100' : 'opacity-75'}`}
           >
             <svg
               viewBox="0 0 24 24"
