@@ -163,8 +163,6 @@ export const boss = {
 /** The glbs as they stand (components/three/boss-scene.tsx): each file's ready to be shown, each group by blockout.py's name (Run, RingL1, Ruin and so on). */
 export const bossScene = {
   ready: { run: false, arena: false } as Record<BossFile, boolean>,
-  /** How much of each has come, 0 to 1. */
-  progress: { run: 0, arena: 0 } as Record<BossFile, number>,
   groups: new Map<string, Object3D>(),
   /** A group shown or hidden over the phase's row, until the phase changes: the collapse's Ruin. */
   shown: new Map<string, boolean>(),

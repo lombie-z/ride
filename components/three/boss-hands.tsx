@@ -412,9 +412,6 @@ export function BossHands() {
       h.flamePoint.getWorldPosition(bossHands.flame);
       bossHands.flameDir.copy(OUT).transformDirection(h.flamePoint.matrixWorld);
       h.arcPoint.getWorldPosition(bossHands.arc);
-      bossHands.arcDir.copy(OUT).transformDirection(h.arcPoint.matrixWorld);
-      h.tipL.getWorldPosition(bossHands.arcTipL);
-      h.tipR.getWorldPosition(bossHands.arcTipR);
     }
     // The pilot flame and the rungs, up or offered; on the bars they're kept down.
     const fireLit = offered ? 1 : bossHands.held ? smoothstep(0.5, 0.95, h.r.w) : 0;

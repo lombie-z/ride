@@ -292,7 +292,6 @@ const line = {
 };
 
 export const ringFrom = () => line.ringFrom;
-export const lineLaid = () => !!line.path;
 /** A ramp's been chosen and not yet ridden on to. */
 export const rampChosen = () => line.choices.size > 0;
 

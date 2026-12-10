@@ -97,8 +97,6 @@ export class SpiderEyes {
   private height = 0;
   private time = 0;
   private last = 0;
-  /** How many eyes in all (for a test). */
-  count = 0;
 
   constructor(spider: Spider) {
     this.spider = spider;
@@ -129,7 +127,6 @@ export class SpiderEyes {
       this.groups.push({ node: leg.target, leg, start: total, count: 1, data, socket: true });
       total += 1;
     }
-    this.count = total;
 
     this.geometry = new InstancedBufferGeometry();
     this.geometry.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));

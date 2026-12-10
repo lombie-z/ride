@@ -22,9 +22,9 @@ import { endTrace, startTrace, TRACE, trace } from './trace';
 // Stage two's another game: no chase and no forks. The rider's towed behind him, wherever he goes (`tow`). The liquid metal comes (lib/boss-metal.ts, `metal`), and what the taser doesn't stop
 // becomes his shield; then three shots (111 to 333, `fire`), which break the shield and, once it's off, hit him hard. Once, part way, he goes to the altar.
 
-export type StageId = 'one' | 'two';
+type StageId = 'one' | 'two';
 type Mode = 'intro' | 'chase' | 'tow' | 'metal' | 'fire' | 'taser' | 'strike' | 'crash';
-export type FoeState =
+type FoeState =
   | 'wait'
   | 'flee'
   | 'break'
@@ -130,7 +130,7 @@ export const STAGES = {
 const SHOTS = { shielded: 0.012, falls: 0.09, miss: 0.07, fullAt: 0.6 };
 
 /** What takes the hull, and how it comes back. Strikes per hunt: he stops after this many. */
-export const HULL = { arc: 0.14, ram: 0.2, lock: 0.1, regen: 0.006, regenAfter: 8, strikes: 2, range: 72, charge: 1.05, between: 1.3 };
+const HULL = { arc: 0.14, ram: 0.2, lock: 0.1, regen: 0.006, regenAfter: 8, strikes: 2, range: 72, charge: 1.05, between: 1.3 };
 
 /** The memory lock's dress: the arc's cold white and blue, the rings closing. */
 const TASER_LOOK: DoorLook = {
@@ -152,7 +152,7 @@ const SILVER_BRAND = 5;
 const FIRE_VIEW: BossView = { look: 34, fov: 84, pitch: 1 };
 
 export type Branch = { ramp: string | null; level: number; word: string; toHim: boolean };
-export type Fork = {
+type Fork = {
   id: string;
   dist: number;
   show: number;

@@ -20,11 +20,6 @@ export const bossHands = {
   flameDir: new Vector3(0, 0, -1),
   /** The arc's point, just past the taser's tines, world space. */
   arc: new Vector3(),
-  /** The way the taser's pointing, a unit vector in world space. */
-  arcDir: new Vector3(0, 0, -1),
-  /** Each tine's tip, world space, for a crackle between them. */
-  arcTipL: new Vector3(),
-  arcTipR: new Vector3(),
   /** How far up each hand is now, 0 on the bars to 1 raised. */
   raisedR: 0,
   raisedL: 0,

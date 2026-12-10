@@ -12,7 +12,7 @@ import {
   SphereGeometry,
   Vector3,
 } from 'three';
-import { type LegPlan, legPlans, limpAt, survivor } from '@/lib/boss-three';
+import { legPlans, limpAt, survivor } from '@/lib/boss-three';
 import { ring, thetaGap } from '@/lib/ring';
 
 // The spider (art/boss/assets/_spider.py, spider_body.py have the rig's contract; art/reference/concept-boss-spider.webp the look): no shared skeleton, no walk cycle. Eight legs, each a chain of rigid nodes with
@@ -45,13 +45,13 @@ const backOut = (t: number) => {
 };
 
 /** A life-size bike and rider: spider_body.py built them 2.4 times over, so at this the copy's his own size (`BS`). */
-export const COPY_SCALE = 1 / 2.4;
+const COPY_SCALE = 1 / 2.4;
 /** How long the swing of a step takes at its fastest, slowest (s). */
 const SWING = [0.22, 0.65] as const;
 /** Each leg's stride (m): the long pairs, the short. */
 const STRIDE = { long: 15, short: 9 };
 
-export type Foot = {
+type Foot = {
   th: number;
   across: number;
   z: number;
@@ -65,7 +65,6 @@ export type Foot = {
 export type SpiderLeg = {
   index: number;
   side: number;
-  plan: LegPlan;
   hip: Object3D;
   knee: Object3D;
   target: Object3D;
@@ -101,8 +100,6 @@ export type SpiderLeg = {
   stab: (() => void) | null;
   /** What stays on the body after a break: skinned raw by it. */
   kept: { mesh: Mesh; whole: Material; raw: Material }[];
-  /** Yaw, kept for the stump. */
-  yaw: number;
   seed: number;
 };
 
@@ -116,7 +113,7 @@ const tumbleQ = new Quaternion();
 const euler = new Euler();
 const Y = new Vector3(0, 1, 0);
 
-export type SpiderParts = {
+type SpiderParts = {
   body: Object3D;
   legs: Record<string, Object3D>;
   stump: Object3D;
@@ -224,7 +221,6 @@ export class Spider {
       this.legs.push({
         index: i,
         side: holder.userData.side as number,
-        plan,
         hip,
         knee,
         target,
@@ -251,7 +247,6 @@ export class Spider {
         cap,
         kept: kept.map((mesh) => ({ mesh, whole: mesh.material as Material, raw: flayed(mesh.material as Material) })),
         stab: null,
-        yaw: 0,
         seed: hash(i + 3.1),
       });
     }
@@ -399,7 +394,6 @@ export class Spider {
     const kx = U * Math.cos(up);
     const ky = U * Math.sin(up);
     const low = Math.atan2(D * Math.sin(base) - ky, D * Math.cos(base) - kx);
-    leg.yaw = yaw;
     hip.rotation.set(0, yaw, hipTurn);
     leg.knee.rotation.z = low - chord - hipTurn;
     leg.target.rotation.z = curl;

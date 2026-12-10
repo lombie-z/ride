@@ -227,9 +227,7 @@ export async function uploadTextures(gl: WebGLRenderer, top: Object3D) {
 type Held = { root: Group; groups: Map<string, Group> };
 
 async function loadFile(file: BossFile, gl: WebGLRenderer, camera: Camera, world: Scene): Promise<Held> {
-  const { scene } = await gltf().loadAsync(urlOf(file), (e) => {
-    bossScene.progress[file] = e.total ? (0.8 * e.loaded) / e.total : 0;
-  });
+  const { scene } = await gltf().loadAsync(urlOf(file));
   await frame();
   const top = scene.getObjectByName('City5') ?? scene;
   const groups = sortGroups(top, file);
@@ -242,10 +240,8 @@ async function loadFile(file: BossFile, gl: WebGLRenderer, camera: Camera, world
   root.add(scene);
   await precompile(gl, root, camera, world).catch(() => {});
   await frame();
-  bossScene.progress[file] = 0.9;
   await uploadTextures(gl, top);
   await uploadBuffers(gl, top);
-  bossScene.progress[file] = 1;
   return { root, groups };
 }
 
@@ -258,7 +254,6 @@ function dropFile(held: Record<BossFile, Held | null>, file: BossFile) {
   dispose(h.root);
   held[file] = null;
   bossScene.ready[file] = false;
-  bossScene.progress[file] = 0;
 }
 
 /** Where a start link's going, before it's gone there. */

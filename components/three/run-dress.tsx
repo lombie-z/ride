@@ -21,7 +21,7 @@ type Dress = {
   air?: { s: number; haze: string; near: number; far: number; light: string; fill: number }[];
 };
 type Mover = { asset: string; root: Object3D; mixer: AnimationMixer; action: AnimationAction; from: number; to: number; last: number; hit: boolean };
-type Held = { dress: Dress; holder: Group; sparks: Flip; steam: Flip; movers: Mover[]; flick: MeshStandardMaterial[]; from: number; to: number; u: number };
+type Held = { dress: Dress; sparks: Flip; steam: Flip; movers: Mover[]; flick: MeshStandardMaterial[]; from: number; to: number; u: number };
 
 /** Metres ahead of the rider a jet or sparks goes off, to be at their height as it's there. */
 const LEAD = { steam: 26, sparks: 22 };
@@ -172,7 +172,6 @@ async function load(
   const all = [...dress.steam, ...dress.sparks].map((e) => e.s);
   return {
     dress,
-    holder,
     sparks,
     steam,
     movers,

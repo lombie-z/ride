@@ -123,12 +123,9 @@ async function ready(gl: WebGLRenderer, camera: Camera, world: Scene, root: Obje
 export type Reliquary = {
   root: Group;
   panels: Panel[];
-  debrisHome: Group;
   halo: Object3D;
   haloAura: Object3D | null;
   arcPoints: Object3D[];
-  seat: Object3D;
-  sparks: Object3D[];
   head: Object3D | null;
   wheel: Object3D | null;
   belts: { mesh: Mesh; pitch: number }[];
@@ -268,16 +265,12 @@ export async function loadReliquary(gl: WebGLRenderer, camera: Camera, world: Sc
       p.node.visible = false;
     }
   };
-  const debrisHome = new Group();
   return {
     root,
     panels,
-    debrisHome,
     halo,
     haloAura: halo.getObjectByName('HaloAura') ?? null,
     arcPoints: halo.children.filter((c) => c.name.startsWith('ArcPoint')),
-    seat,
-    sparks: top.children.filter((c) => c.name.startsWith('Spark_')),
     head,
     wheel,
     belts,

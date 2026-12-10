@@ -27,11 +27,10 @@ export const THREE = {
   circleMinPx: 22,
   afterBreak: 3.2,
   afterMiss: 1.8,
-  /** The ram: how many, the launch it takes, the body's reach on theta (m), his crawl to your lane (m/s), how far he's flung (m), how fast it leaves you (m/s), the ride's cruise. */
+  /** The ram: how many, the launch it takes, the body's reach on theta (m), how far he's flung (m), how fast it leaves you (m/s), the ride's cruise. */
   rams: 12,
   ramLaunch: 0.22,
   ramReach: 5.5,
-  ramDrag: 3,
   ramFling: 44,
   ramSpeedAfter: 6,
   ramCruise: 16,

@@ -88,7 +88,6 @@ export function BossFight() {
     bigIn: 2,
     sainIn: 1,
     saint: [] as Saint[],
-    dropped: false,
   });
 
   // Keys and pointer.
