@@ -99,8 +99,8 @@ export const ride = {
    */
   preview: 0,
   previewTime: -1,
-  /** The map's green city on screen (CSS px), for the button over it; shown while the map's open. */
-  mapBack: { x: 0, y: 0, w: 0, h: 0, shown: false, hover: 0 },
+  /** The map's way-on chip (CSS px), for the button over it; shown while the map's open. (Hover's shared with mapOn: pointing at either locks the place ahead.) */
+  mapGo: { x: 0, y: 0, w: 0, h: 0, shown: false, hover: 0 },
   /** The map's next place on screen (CSS px), for the button over it: ride on there; shown while the map's open. */
   mapOn: { x: 0, y: 0, w: 0, h: 0, shown: false, hover: 0 },
   /**
