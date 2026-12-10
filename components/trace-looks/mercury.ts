@@ -8,60 +8,8 @@ import { hash, PIXEL, pixelDisc, type TraceFrame, type TraceLook, teachGhost } f
 export type Palette = { sky: string; glow: string; line: string; low: string; warm: string; key: string };
 export const SUNSET: Palette = { sky: '#fff6e8', glow: '#ffc49c', line: '#1d1826', low: '#57465a', warm: '#f58a58', key: 'rgba(12, 9, 16, 0.92)' };
 
-// What the mercury's made of, for stage two's beads and the glass's edge (`?beads=a|b|c`; a is chrome city's own, and the default). The shader's colours are in the same table so the beads and the edge never clash.
-// It's read once as this file loads: the edge's shader is built then, for every look.
-type Vec = [number, number, number];
-export type Stuff = { name: string; bead: Palette; sky: [Vec, Vec]; ground: [Vec, Vec]; shine: Vec };
-export const STUFF: Record<string, Stuff> = {
-  // The sunset's: cream, orange, black.
-  a: {
-    name: 'SUNSET',
-    bead: SUNSET,
-    sky: [
-      [1.0, 0.5, 0.3],
-      [1.0, 0.92, 0.8],
-    ],
-    ground: [
-      [0.012, 0.01, 0.02],
-      [0.7, 0.2, 0.09],
-    ],
-    shine: [1.0, 0.97, 0.92],
-  },
-  // Cold chrome, as his shield: the same bands, sky white to steel, the ground slate.
-  b: {
-    name: 'COLD CHROME',
-    bead: { sky: '#f4faff', glow: '#96b2d6', line: '#0e121e', low: '#424e68', warm: '#808ea6', key: 'rgba(4, 6, 12, 0.92)' },
-    sky: [
-      [0.58, 0.7, 0.84],
-      [0.96, 0.98, 1.0],
-    ],
-    ground: [
-      [0.012, 0.014, 0.03],
-      [0.34, 0.4, 0.52],
-    ],
-    shine: [0.95, 0.98, 1.0],
-  },
-  // Ferrofluid: black, lit from below by the arena's blue and the taser's arc, a cyan edge to it. Dark where the others are bright.
-  c: {
-    name: 'FERROFLUID',
-    bead: { sky: '#d6fdff', glow: '#2fd0ff', line: '#02050c', low: '#0a2a58', warm: '#1b78e8', key: 'rgba(2, 4, 10, 0.94)' },
-    sky: [
-      [0.1, 0.62, 1.0],
-      [0.82, 1.0, 1.0],
-    ],
-    ground: [
-      [0.0, 0.006, 0.02],
-      [0.05, 0.32, 0.86],
-    ],
-    shine: [0.8, 0.98, 1.0],
-  },
-};
-const asked = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('beads');
-export const STUFF_ID = asked && asked in STUFF ? asked : 'a';
-/** The beads' palette in use. */
-export const BEAD_PALETTE = STUFF[STUFF_ID].bead;
-const vec3 = (v: Vec) => `vec3(${v.map((n) => n.toFixed(3)).join(', ')})`;
-const mat = STUFF[STUFF_ID];
+/** Stage two's beads: cold chrome, as his shield (the same bands: sky white to steel, a hard dark horizon, the ground slate). Chrome city's own mercury stays the sunset's. */
+export const CHROME: Palette = { sky: '#f4faff', glow: '#96b2d6', line: '#0e121e', low: '#424e68', warm: '#808ea6', key: 'rgba(4, 6, 12, 0.92)' };
 
 const OXIDE: Palette = { sky: '#ffb09a', glow: '#e0432c', line: '#190406', low: '#5c0f12', warm: '#a81f1a', key: 'rgba(16, 3, 4, 0.95)' };
 
@@ -299,11 +247,13 @@ vec3 edgeA(vec2 uv, vec2 toward, vec3 c) {
   vec3 r = reflect(vec3(0.0, 0.0, -1.0), n);
   // Mostly the view itself, mirrored and bent in it, with a chrome ball's hard black horizon and a pale sky laid over that.
   float v = r.y * 0.5 + 0.5 + r.x * 0.3;
-  vec3 sky = mix(${vec3(mat.sky[0])}, ${vec3(mat.sky[1])}, smoothstep(0.5, 0.8, v));
-  vec3 ground = mix(${vec3(mat.ground[0])}, ${vec3(mat.ground[1])}, smoothstep(0.44, 0.26, v));
+  // (Stage two's the same stuff in cold: components/three/effects.tsx adds a quarter to the look's number then, which picks the other colours.)
+  float cold = step(0.1, fract(surgeLook));
+  vec3 sky = mix(mix(vec3(1.0, 0.5, 0.3), vec3(0.58, 0.7, 0.84), cold), mix(vec3(1.0, 0.92, 0.8), vec3(0.96, 0.98, 1.0), cold), smoothstep(0.5, 0.8, v));
+  vec3 ground = mix(mix(vec3(0.012, 0.01, 0.02), vec3(0.012, 0.014, 0.03), cold), mix(vec3(0.7, 0.2, 0.09), vec3(0.34, 0.4, 0.52), cold), smoothstep(0.44, 0.26, v));
   vec3 env = v > 0.5 ? sky : ground;
   vec3 scene = texture2D(inputBuffer, clamp(uv + r.xy * vec2(-0.3, 0.3), 0.0, 1.0)).rgb;
-  vec3 metal = mix(env, scene * scene * 1.25, 0.55 * smoothstep(0.0, 0.02, h)) + ${vec3(mat.shine)} * pow(max(0.0, dot(n, normalize(vec3(-0.25, 0.55, 0.8)))), 90.0) * 1.6;
+  vec3 metal = mix(env, scene * scene * 1.25, 0.55 * smoothstep(0.0, 0.02, h)) + mix(vec3(1.0, 0.97, 0.92), vec3(0.95, 0.98, 1.0), cold) * pow(max(0.0, dot(n, normalize(vec3(-0.25, 0.55, 0.8)))), 90.0) * 1.6;
   // (The dark line where it starts is what makes it a body on the glass rather than a tint.)
   return mix(vec3(0.01), metal, smoothstep(0.003, 0.01, h));
 }`;

@@ -127,7 +127,7 @@ export const STAGES = {
 };
 
 /** Stage two's shots: what one does through the shield, the shield's falling off him; a miss (he answers it), and a shield that came up over this much (so does he). */
-const SHOTS = { shielded: 0.012, falls: 0.09, miss: 0.07, fullAt: 0.6, lead: 0.45 };
+const SHOTS = { shielded: 0.012, falls: 0.09, miss: 0.07, fullAt: 0.6, lead: 0.45, answerAfter: 0.5 };
 
 /** What takes the hull, and how it comes back. Strikes per hunt: he stops after this many. */
 const HULL = { arc: 0.14, ram: 0.2, lock: 0.1, regen: 0.006, regenAfter: 8, strikes: 2, range: 72, charge: 1.05, between: 1.3 };
@@ -835,6 +835,8 @@ function stopFire() {
   fireIn = fight.stage === 'two' ? 1.1 : 0.9;
 }
 let fireIn = 0;
+/** The shield was a good one: he answers in this long (s). */
+let answerIn = 0;
 
 /** A run's over: he breaks away, unless he's busy. */
 function afterFight() {
@@ -846,9 +848,18 @@ function afterFight() {
   setFoe('break');
 }
 
+/** The altar's game opens this long after the view's cut to it (s): the cue's band lands first, so the band, the lock and the bars aren't all on at once. */
+const TASER_WAIT = 0.9;
+let taserIn = 0;
+
 function startTaser() {
   endTrace();
   setMode('taser');
+  bossCue('TASER');
+  taserIn = TASER_WAIT;
+}
+
+function openTaser() {
   const T = tune();
   const table = T.rounds[Math.min(foePlan.trips - 1, T.rounds.length - 1)];
   strikesSeen = 0;
@@ -877,7 +888,6 @@ function startTaser() {
       afterTaser();
     },
   });
-  bossCue('TASER');
 }
 let strikesSeen = 0;
 
@@ -943,6 +953,8 @@ function stopEverything() {
   trace.centre = null;
   trace.steer = trace.back = false;
   resetMetal();
+  answerIn = 0;
+  taserIn = 0;
   rhythm.run = null;
   rhythm.lead = 0;
   if (rhythm.fire) {
@@ -1409,10 +1421,8 @@ function update(dt: number, u: number) {
       if (metalSettled()) {
         if (isNear()) {
           // A shield that came up well: he answers.
-          if (metal.shield.amount >= SHOTS.fullAt) {
-            fight.foeBolt = 0.42;
-            damage(HULL.arc, 'arc');
-          }
+          // (After the shield's own beat, not on top of it.)
+          if (metal.shield.amount >= SHOTS.fullAt) answerIn = SHOTS.answerAfter;
           endMetalRound();
           startFire();
         }
@@ -1427,6 +1437,11 @@ function update(dt: number, u: number) {
       }
       break;
     case 'taser':
+      if (taserIn > 0) {
+        taserIn -= dt;
+        if (taserIn <= 0) openTaser();
+        break;
+      }
       if (memory.strikes > strikesSeen) {
         strikesSeen = memory.strikes;
         fight.foeBolt = 0.42;
@@ -1468,6 +1483,14 @@ function update(dt: number, u: number) {
     if (metal.arrived) bossSound(some('hydraulic-hiss-1', 'hydraulic-hiss-2'), { level: 0.3 });
     if (metal.overheated) bossSound('arc-crack', { level: 0.6 });
     // The metal's done: the shield's snapped shut on him (a hard clank), or there's none and his plates have vented (a hiss), for the shots to refer to.
+    if (metal.beat.step) bossSound('taser-zap', { level: 0.45 });
+    if (answerIn > 0) {
+      answerIn -= dt;
+      if (answerIn <= 0) {
+        fight.foeBolt = 0.42;
+        damage(HULL.arc, 'arc');
+      }
+    }
     if (metal.beat.now) {
       bossSound(metal.beat.bare ? 'hydraulic-hiss-2' : 'floor-trap-2', { level: metal.beat.bare ? 0.55 : 0.7 });
       fight.events.push({ type: 'shield', bare: metal.beat.bare });

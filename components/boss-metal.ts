@@ -1,8 +1,9 @@
+import { defaultObjectSizing, liquidMetalFragmentShader, ShaderFitOptions, ShaderMount } from '@paper-design/shaders';
 import { dotRing, drawGhostPointer, drawGhostPress, fingerPoints, ghostTurn } from '@/components/ghost-pointer';
-import { BEAD_PALETTE, bead, layStamps, type Stamp } from '@/components/trace-looks/mercury';
+import { bead, CHROME, layStamps, type Stamp } from '@/components/trace-looks/mercury';
 import { PIXEL, pixelDisc } from '@/components/trace-looks/shared';
 import { fight } from '@/lib/boss-fight';
-import { BEAT, BREAK, metal, metalUnit } from '@/lib/boss-metal';
+import { BEAT, BREAK, LIQUID_AT, LIQUID_FOR, metal, metalUnit } from '@/lib/boss-metal';
 
 // Stage two's metal as it's drawn (lib/boss-metal.ts is what happens). The beads are chrome city's own, on the HUD's canvas, threads running to him as he draws them in; the taser's arc over them.
 // The shield's on a canvas of its own at the screen's resolution: clean, as nothing else here is. It comes clean out of coarse blocks, and each shot sends it coarser.
@@ -82,8 +83,8 @@ export function drawMetal(g: G, w: number, h: number, now: number) {
       }
     }
   }
-  if (stamps.length) layStamps(g, BEAD_PALETTE, 0.85, stamps);
-  for (const b of metal.beads) bead(g, b.x * scale, b.y * scale, Math.max(1.5, b.r * scale), BEAD_PALETTE, 0.05 * Math.sin(now * 9 + b.w));
+  if (stamps.length) layStamps(g, CHROME, 0.85, stamps);
+  for (const b of metal.beads) bead(g, b.x * scale, b.y * scale, Math.max(1.5, b.r * scale), CHROME, 0.05 * Math.sin(now * 9 + b.w));
   // What's coming off it.
   for (const b of metal.bits) {
     const size = Math.max(1, Math.round(b.size * scale * 0.5));
@@ -209,6 +210,17 @@ function drawBeat(g: G, scale: number) {
       g.globalAlpha = 1;
     }
   }
+  // The step up to liquid: a cold ring off it, a little after the first, and brighter in the middle.
+  const ks = (metal.beat.t - LIQUID_AT) / 0.55;
+  if (metal.at.on && ks >= 0 && ks < 1 && !metal.beat.bare && metal.shield.top >= 3 && metal.shield.hits >= 3) {
+    const rx = high * 0.95;
+    const ry = high * 0.85;
+    g.globalAlpha = 1 - ks;
+    dotEllipse(g, tx, ty, rx * (1.02 + 0.6 * easeOut(ks)), ry * (1.02 + 0.6 * easeOut(ks)), '#bfe0ff', 3);
+    g.globalAlpha = 0.7 * (1 - ks);
+    dotEllipse(g, tx, ty, rx * (1.02 + 0.3 * easeOut(ks)), ry * (1.02 + 0.3 * easeOut(ks)), '#ffffff', 2);
+    g.globalAlpha = 1;
+  }
   const b = metal.broke.t / BREAK;
   if (b < 1) {
     const x = metal.broke.x * scale;
@@ -264,11 +276,141 @@ const bandOf = (v: number) => (v < -0.5 ? 0 : v < -0.1 ? 1 : v < 0.1 ? 2 : v < 0
 const pad = { canvas: null as HTMLCanvasElement | null, g: null as G | null, data: null as ImageData | null, cap: 0 };
 let wasOn = false;
 
-/** How coarse it is, in screen px: pooling it's coarse; it comes clean; each shot sends it further back. */
-function coarseness(dpr: number) {
+/** Where the shield stands on its ladder: coarse blocks, pixel chrome, liquid metal. Pooling it's coarse and comes clean; a full one goes on to liquid; each shot takes it down a step. */
+type Tier = 'coarse' | 'chrome' | 'liquid';
+function tier(): Tier {
   const s = metal.shield;
-  const clean = s.taken > 0 ? [1, 4, 9, 15][Math.min(3, s.taken)] : 1 + 11 * (1 - s.fine) ** 2;
-  return Math.max(1, Math.round(clean * dpr));
+  if (metal.on && !metal.done) return 'chrome';
+  if (s.hits >= 3) return 'liquid';
+  // (A one-hit shield only ever gets to pixel chrome; a bigger one, down to its last, is back to blocks.)
+  return s.hits === 2 || s.top === 1 ? 'chrome' : 'coarse';
+}
+
+/** How coarse it is, in screen px: pooling it's coarse; it comes clean; a shield on its last is blocks again. */
+function coarseness(dpr: number, level: Tier) {
+  const clean = 1 + 11 * (1 - metal.shield.fine) ** 2;
+  return Math.max(1, Math.round((level === 'coarse' ? Math.max(clean, 9) : clean) * dpr));
+}
+
+// --- Liquid metal ----------------------------------------------------------------------------------------------------------------------------------------------
+// The top of the ladder: Paper Shaders' LiquidMetal (https://paper.design, Apache-2.0, @paper-design/shaders), run on a canvas of its own (its own WebGL context) at the shield's size and a capped pixel ratio,
+// cold-tinted and masked to the shield's sphere, with a dark keyline round it. Made once the metal's piled up enough to want it, hidden and stopped (so costing nothing) the rest of the time; if it can't start,
+// or its context goes, the pixel chrome stands in for it. It's drawn at a fixed size and moved and scaled with CSS, so his size changing never reallocates it.
+
+const liquid = { host: null as HTMLDivElement | null, mount: null as ShaderMount | null, failed: false, side: 0, shown: false };
+const LIQUID_STEP = 64;
+const LIQUID_SPEED = 0.55;
+
+function liquidUniforms() {
+  const d = defaultObjectSizing;
+  return {
+    u_fit: ShaderFitOptions.contain,
+    u_scale: 1,
+    u_rotation: d.rotation,
+    u_originX: d.originX,
+    u_originY: d.originY,
+    u_offsetX: d.offsetX,
+    u_offsetY: d.offsetY,
+    u_worldWidth: d.worldWidth,
+    u_worldHeight: d.worldHeight,
+    u_colorBack: [0, 0, 0, 0],
+    // (Cold: the beads' and the arena's blue-white, burnt into the stripes.)
+    u_colorTint: [0.62, 0.76, 1, 0.55],
+    u_repetition: 3.2,
+    u_softness: 0.85,
+    u_shiftRed: 0.1,
+    u_shiftBlue: -0.12,
+    u_distortion: 0.14,
+    u_contour: 0.45,
+    u_angle: 65,
+    u_isImage: false,
+    u_shape: 1,
+  };
+}
+
+function loseLiquid() {
+  liquid.failed = true;
+  liquid.mount?.dispose();
+  liquid.mount = null;
+  liquid.host?.remove();
+  liquid.host = null;
+}
+
+/** The pixel ratio it's drawn at: the screen's, to 2. */
+const liquidPixels = (side: number) => Math.round((side * Math.min(2, window.devicePixelRatio || 1)) ** 2 * 1.02);
+
+function ensureLiquid() {
+  if (liquid.mount || liquid.failed || typeof document === 'undefined') return;
+  const high = Math.max(44, metal.at.bottom - metal.at.top);
+  liquid.side = Math.ceil((high * 1.9 * 1.25) / LIQUID_STEP) * LIQUID_STEP;
+  const host = document.createElement('div');
+  host.setAttribute('aria-hidden', 'true');
+  Object.assign(host.style, {
+    position: 'fixed',
+    left: '0',
+    top: '0',
+    width: `${liquid.side}px`,
+    height: `${liquid.side}px`,
+    zIndex: '13',
+    pointerEvents: 'none',
+    display: 'none',
+    borderRadius: '50%',
+    overflow: 'hidden',
+    transformOrigin: '50% 50%',
+    // The keyline and the dark of its rim, as the pixel one has; him faintly through its middle.
+    boxShadow: 'inset 0 0 0 5px #0a0e18, inset 0 0 26px 8px rgba(8, 12, 24, 0.72)',
+    maskImage: 'radial-gradient(circle at 50% 50%, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0.58) 42%, #000 80%)',
+    webkitMaskImage: 'radial-gradient(circle at 50% 50%, rgba(0,0,0,0.5) 0%, rgba(0,0,0,0.58) 42%, #000 80%)',
+  });
+  document.body.append(host);
+  try {
+    liquid.mount = new ShaderMount(host, liquidMetalFragmentShader, liquidUniforms(), undefined, 0, 0, 1, liquidPixels(liquid.side));
+    host.querySelector('canvas')?.addEventListener('webglcontextlost', loseLiquid);
+    liquid.host = host;
+  } catch {
+    host.remove();
+    liquid.failed = true;
+  }
+}
+
+/** Puts it over the shield (CSS px: centre and radii) and shows it as `k`; stopped and hidden at none. */
+function placeLiquid(x: number, y: number, rx: number, ry: number, k: number) {
+  const { host, mount } = liquid;
+  if (!host || !mount) return;
+  if (k <= 0) {
+    hideLiquid();
+    return;
+  }
+  const side = liquid.side;
+  host.style.transform = `translate(${(x - side / 2).toFixed(1)}px, ${(y - side / 2).toFixed(1)}px) scale(${((rx * 2) / side).toFixed(4)}, ${((ry * 2) / side).toFixed(4)})`;
+  host.style.opacity = String(0.94 * k);
+  // The scene's light on it: the arc's flashes and his answer, and the flame of a shot, brighten it.
+  host.style.filter = `brightness(${(1 + 0.5 * fight.flash + 0.35 * fight.flame + 0.5 * fight.bolt).toFixed(2)})`;
+  if (!liquid.shown) {
+    liquid.shown = true;
+    host.style.display = 'block';
+    mount.setSpeed(LIQUID_SPEED);
+  }
+}
+
+function hideLiquid() {
+  if (!liquid.shown || !liquid.host) return;
+  liquid.shown = false;
+  liquid.host.style.display = 'none';
+  liquid.mount?.setSpeed(0);
+}
+
+/** Whether there's anything of it to put away. */
+export const liquidAlive = () => !!liquid.mount;
+
+/** Stage two's over (or its file's reloaded): its context's let go. */
+export function disposeLiquid() {
+  liquid.mount?.dispose();
+  liquid.mount = null;
+  liquid.host?.remove();
+  liquid.host = null;
+  liquid.shown = false;
+  liquid.failed = false;
 }
 
 /** The scratch pad's room: it only ever grows, in steps, so his size changing by a pixel doesn't reallocate it. */
@@ -284,11 +426,26 @@ export function drawShield(g: G, el: HTMLCanvasElement, now: number) {
     el.height = H;
   } else if (wasOn) g.clearRect(0, 0, W, H);
   wasOn = s.amount > 0.01 && metal.at.on;
-  if (!wasOn) return;
+  if (!wasOn) {
+    hideLiquid();
+    return;
+  }
   const high = Math.max(44, metal.at.bottom - metal.at.top);
   const rx = high * 0.95 * dpr;
   const ry = high * 0.85 * dpr;
-  const b = coarseness(dpr);
+  const level = tier();
+  // (A full shield's on its way to the top: its shader's ready before it's wanted.)
+  if (s.amount > 0.5) ensureLiquid();
+  const k = level === 'liquid' && liquid.mount ? Math.min(1, Math.max(0, (metal.beat.t - LIQUID_AT) / LIQUID_FOR)) : 0;
+  placeLiquid(metal.at.x, (metal.at.top + metal.at.bottom) / 2, high * 0.95, high * 0.85, k);
+  const cx = Math.round(metal.at.x * dpr);
+  const cy = Math.round(((metal.at.top + metal.at.bottom) / 2) * dpr);
+  // (Fully liquid, the pixel one's under it for nothing: only its flashes are drawn.)
+  if (k >= 1) {
+    rimFlash(g, cx, cy, rx, ry, dpr);
+    return;
+  }
+  const b = coarseness(dpr, level);
   const sw = Math.max(4, Math.ceil((rx * 2) / b));
   const sh = Math.max(4, Math.ceil((ry * 2) / b));
   // (A canvas and its pixels, big enough for this and a step more: drawn into the corner of it, and only that corner put on the canvas and drawn from.)
@@ -330,14 +487,24 @@ export function drawShield(g: G, el: HTMLCanvasElement, now: number) {
   }
   pad.g.putImageData(pad.data, 0, 0, 0, 0, sw, sh);
   g.imageSmoothingEnabled = false;
-  const cx = Math.round(metal.at.x * dpr);
-  const cy = Math.round(((metal.at.top + metal.at.bottom) / 2) * dpr);
   g.drawImage(pad.canvas, 0, 0, sw, sh, Math.round(cx - rx), Math.round(cy - ry), Math.round(rx * 2), Math.round(ry * 2));
   rimFlash(g, cx, cy, rx, ry, dpr);
 }
 
 /** The shield's forming, at full resolution: its whole rim flashes, and a bright run of it goes once round. */
 function rimFlash(g: G, cx: number, cy: number, rx: number, ry: number, dpr: number) {
+  // A shot's knocked it down a step: a quick white rim.
+  const kn = metal.knock.t / 0.3;
+  if (kn < 1) {
+    g.save();
+    g.strokeStyle = '#ffffff';
+    g.globalAlpha = (1 - kn) ** 1.5;
+    g.lineWidth = (3 + 10 * (1 - kn)) * dpr;
+    g.beginPath();
+    g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    g.stroke();
+    g.restore();
+  }
   const k = metal.beat.t / BEAT;
   if (k >= 1 || metal.beat.bare) return;
   const fade = (1 - k) ** 1.5;

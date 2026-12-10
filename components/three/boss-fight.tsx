@@ -4,7 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import { type Camera, Euler, type Group, Matrix4, Object3D, Quaternion, Vector3, type WebGLRenderer } from 'three';
 import { drawHud } from '@/components/boss-hud';
-import { drawShield } from '@/components/boss-metal';
+import { disposeLiquid, drawShield, liquidAlive } from '@/components/boss-metal';
 import { PIXEL } from '@/components/trace-looks/shared';
 import { boss } from '@/lib/boss';
 import { type FightEvent, fight, fightKey, fightPointer, fightRelease } from '@/lib/boss-fight';
@@ -178,6 +178,7 @@ export function BossFight() {
     return () => {
       el.remove();
       fine.remove();
+      disposeLiquid();
       s.fine = null;
       s.fineEl = null;
       s.hud = null;
@@ -313,6 +314,7 @@ export function BossFight() {
       drawHud(s.hud, w, h, s.mark, performance.now() / 1000);
       if (fight.stage === 'two' && s.fine && s.fineEl) drawShield(s.fine, s.fineEl, performance.now() / 1000);
     }
+    if (fight.stage !== 'two' && liquidAlive()) disposeLiquid();
   });
 
   return <group ref={group} />;
