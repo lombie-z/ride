@@ -126,9 +126,8 @@ export function drawHud(g: G, w: number, h: number, screen: { x: number; y: numb
     g.fillStyle = '#02030a';
     for (let i = 0; i < rows; i++) g.fillRect(0, i * each, w, Math.ceil(each * Math.min(1, fight.cover * 1.15)));
     if (fight.cover > 0.8) {
-      const again = stage === 'two' ? 'AGAIN' : 'AGAIN';
       rect(g, 0, Math.round(h / 2) - 1, w, 1, RED);
-      plated(g, again, w / 2, Math.round(h / 2) - 14, RED, '#02030a');
+      plated(g, 'AGAIN', w / 2, Math.round(h / 2) - 14, RED, '#02030a');
     }
   }
 }

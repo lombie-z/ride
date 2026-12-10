@@ -99,6 +99,7 @@ export const STAGES = {
     ],
     rules: ['c'] as Rule[],
   },
+  // (Stage two never reads `pace`, `ramp`, `band[1]`, `fire[0]`, `breakBy`, `breakTo`, `last` or `huntAfter`: they're there for the shared code's type.)
   two: {
     cruise: 44,
     pace: 58,
@@ -142,6 +143,7 @@ const TASER_LOOK: DoorLook = {
   lock: 'rings',
 };
 /** Which of components/trace-looks and components/rhythm-looks: the ones saved for him. */
+// (Stage two keeps the mercury look: the metal's edge on the glass is drawn in it, through `trace.look`.)
 const MERCURY = 0;
 const LOCK_ON = 1;
 const BRAND = 4;
@@ -167,13 +169,9 @@ export type FightEvent =
   | { type: 'panels'; tier: number }
   | { type: 'halo' }
   | { type: 'hit'; kind: 'perfect' | 'good' }
-  | { type: 'fizz' }
   | { type: 'bolt' }
-  | { type: 'struck'; by: 'arc' | 'ram' }
   | { type: 'crash' }
   | { type: 'copy' }
-  | { type: 'hop'; on: boolean }
-  | { type: 'leap'; land: boolean }
   | { type: 'dash' }
   | { type: 'reset' };
 
@@ -240,7 +238,6 @@ const ease = (t: number) => {
 };
 const arcOf = (id: string) => ring.arcs.get(id) as Arc;
 const tune = () => STAGES[fight.stage ?? 'one'];
-const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 // --- Sound ------------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -287,8 +284,8 @@ function stopLoops() {
 
 // --- Him on the graph -------------------------------------------------------------------------------------------------------------------------------------------
 
-/** His way across a change that isn't on the graph (lanes, onto a wall, off a deck): polar, theta going on as it does, from what he was to what he's bound for. */
-const blend = { t: 1, dur: 1, r: 0, z: 0, roll: 0, lift: 0 };
+/** His way across a change that isn't on the graph (lanes, off a deck): polar, theta going on as it does, from what he was to what he's bound for. */
+const blend = { t: 1, dur: 1, r: 0, z: 0, roll: 0 };
 const here = { r: 0, z: 0, theta: 0, roll: 0, slope: 0, heading: 0 };
 const foePlan = {
   /** The ramp he'll take when he crosses its start. */
@@ -304,25 +301,21 @@ const foePlan = {
   strikes: 0,
   apart: 0,
   quiet: 0,
-  /** Till the next hop or leap (stage two), and how long on the wall so far. */
-  moveIn: 6,
-  wall: 0,
   /** Till the next arc may charge, and whether his ram's been spent. */
   strikeIn: 0,
   behind: false,
   /** When the taser's done with him, he goes (s). */
   altarHold: 0,
   waited: 0,
-  dash: 0,
   /** Stage two's rounds of metal so far. */
   rounds: 0,
 };
 
-function setLane(id: string, dur = 1.4, lift = 0) {
+function setLane(id: string, dur = 1.4) {
   const f = boss.foe;
   const theta = thetaOf(f.arc, f.s);
   const to = arcOf(id);
-  Object.assign(blend, { t: 0, dur, r: here.r, z: here.z, roll: here.roll, lift });
+  Object.assign(blend, { t: 0, dur, r: here.r, z: here.z, roll: here.roll });
   f.arc = id;
   f.s = theta * to.r;
 }
@@ -442,7 +435,6 @@ function goToAltar() {
   foePlan.ramp = undefined;
   foePlan.decided.clear();
   gantry = { id: '', dist: 0 };
-  if (arcOf(boss.foe.arc).kind === 'wall') setLane(boss.foe.arc.replace('wall.', '').concat('.out'), 1.2, 1.5);
   setFoe('altarRun');
   say('HE GOES TO THE ALTAR');
 }
@@ -487,13 +479,12 @@ function speedWanted(rFoe: number, rMe: number): [number, number] {
     case 'gantryOut':
       return [T.pace * 0.62, 2];
     case 'break':
-      return [foePlan.dash > 0 ? 190 : pace + T.breakBy, foePlan.dash > 0 ? 14 : 2.2];
+      return [pace + T.breakBy, 2.2];
     case 'sweep':
       return [Math.max(match + 30, 88), 2.6];
     case 'hunt': {
-      // (Stage one's comes up behind and rams; the copy comes alongside, on the other lane, and looks at you.)
-      const target = fight.copy ? 0.5 : -40 + 30 * ease(fight.foeT / 7);
-      // (No faster than this, so a held lock gets away from him.)
+      // (Comes up from behind and rams: no faster than this, so a held lock gets away from him.)
+      const target = -40 + 30 * ease(fight.foeT / 7);
       return [clamp(match + (target - gap) * 1.1, 14, (T.pace + 10) * k), 3];
     }
     case 'altarRun':
@@ -584,17 +575,11 @@ function updateFoe(dt: number) {
         foePlan.behind = false;
         // (He drops back past the rider on the other lane.)
         if (arcOf(f.arc).kind === 'lane' && f.arc === me.arc) setLane(otherLane(f.arc));
-        if (arcOf(f.arc).kind === 'wall') setLane(f.arc.replace('wall.', '').concat('.out'), 1.2, 1.5);
-        if (fight.copy && arcOf(f.arc).level === me.level) {
-          const beside = otherLane(me.arc);
-          if (arcOf(beside)?.kind === 'lane' && f.arc !== beside) setLane(beside);
-        }
         setFoe('hunt');
-        say(fight.copy ? 'HE IS BESIDE YOU' : 'HE IS BEHIND YOU');
+        say('HE IS BEHIND YOU');
       }
       break;
     case 'break':
-      foePlan.dash = Math.max(0, foePlan.dash - dt);
       if (fight.gap > T.breakTo || fight.foeT > 4.5) setFoe('flee');
       break;
     case 'hunt':
@@ -712,7 +697,7 @@ function updateHunt(dt: number) {
   }
   // (His ram: he's caught you.)
   if (gap < -15) foePlan.behind = true;
-  if (!fight.copy && foePlan.behind && gap > -9 && gap < 6 && arcOf(boss.foe.arc).level === boss.me?.level) {
+  if (foePlan.behind && gap > -9 && gap < 6 && arcOf(boss.foe.arc).level === boss.me?.level) {
     damage(HULL.ram, 'ram');
     ride.drive.speed += 16;
     ride.drive.land = 1;
@@ -730,11 +715,7 @@ function endHunt() {
   // (Past on the other lane, if there's another way by.)
   const a = arcOf(f.arc);
   if (a.kind === 'lane' && boss.me?.arc === f.arc) setLane(otherLane(f.arc));
-  if (fight.copy) {
-    foePlan.dash = 0.55;
-    fight.events.push({ type: 'dash' });
-    setFoe('break');
-  } else setFoe('sweep');
+  setFoe('sweep');
 }
 
 // --- The rider's fire, taser, hull --------------------------------------------------------------------------------------------------------------------------------
@@ -777,7 +758,6 @@ function damage(by: number, kind: 'arc' | 'ram') {
   fight.flash = kind === 'ram' ? 1 : 0.7;
   fight.flashRed = true;
   hullQuiet = 0;
-  fight.events.push({ type: 'struck', by: kind });
   bossSound(kind === 'ram' ? some('ram-impact-1', 'ram-impact-2') : 'arc-crack', { level: 0.9 });
   if (fight.hull <= 0 && !fight.covering) lose();
 }
@@ -798,7 +778,6 @@ function startFire() {
   rhythm.fire = {
     land(kind) {
       if (kind === 'miss') {
-        fight.events.push({ type: 'fizz' });
         bossSound(some('hydraulic-hiss-1', 'hydraulic-hiss-2'), { level: 0.5 });
         if (two) {
           fight.foeBolt = 0.42;
@@ -849,10 +828,6 @@ function afterFight() {
   // (A run that hardly touched him doesn't buy any peace: he comes for the rider soon.)
   foePlan.quiet = fight.landed >= 2 ? 0 : T.huntAfter * 0.7;
   if (fight.foe !== 'flee') return;
-  if (fight.copy && boss.armour > T.last) {
-    foePlan.dash = 0.5;
-    fight.events.push({ type: 'dash' });
-  }
   setFoe('break');
 }
 
@@ -938,7 +913,7 @@ function roundWreck(u: number) {
   // (Only a ramp taken has laid the line already: staying on still goes round it.)
   const fork = fight.fork;
   if (fight.stage === 'two' ? !rampChosen() : !fork?.taken || !fork.branches[fork.pick]?.ramp) riderRoundWreck(u);
-  // (Him too, on stage two: however he came on to that lane, a wall or the lane beside the rider. Stage one's last run is what puts the wreck there.)
+  // (Him too, on stage two: however he came on to that lane. Stage one's last run is what puts the wreck there.)
   const f = boss.foe;
   if (fight.stage !== 'two' || f.arc !== w.arc) return;
   const r = arcOf(w.arc).r;
@@ -1143,7 +1118,7 @@ function updateFork(u: number, dt: number) {
 
 // --- Each frame ------------------------------------------------------------------------------------------------------------------------------------------------
 
-/** Where he is now, into `fight`: the arc's place, with a change of lane or wall blended on. */
+/** Where he is now, into `fight`: the arc's place, with a change of lane blended on. */
 function pose() {
   const f = boss.foe;
   const p = arcAt(f.arc, f.s);
@@ -1154,7 +1129,7 @@ function pose() {
   if (blend.t < 1) {
     const e = ease(blend.t);
     r = blend.r + (r - blend.r) * e;
-    z = blend.z + (z - blend.z) * e + blend.lift * Math.sin(Math.PI * blend.t);
+    z = blend.z + (z - blend.z) * e;
     roll = blend.roll + (roll - blend.roll) * e;
   }
   const x = ring.cx + r * Math.cos(th);
@@ -1185,7 +1160,7 @@ function begin(stage: StageId, why: 'start' | 'advance' | 'restart') {
   fight.foeBolt = 0;
   fight.look = 0;
   forkSeen = '';
-  Object.assign(foePlan, { rounds: 0, ramp: undefined, turn: 0, trips: 0, strikes: 0, apart: 0, quiet: 0, moveIn: rand(5, 8), wall: 0, strikeIn: 0, dash: 0 });
+  Object.assign(foePlan, { rounds: 0, ramp: undefined, turn: 0, trips: 0, strikes: 0, apart: 0, quiet: 0, strikeIn: 0 });
   foePlan.decided.clear();
   gantry = { id: '', dist: 0 };
   blend.t = 1;
@@ -1354,11 +1329,10 @@ function update(dt: number, u: number) {
   if (fight.stage === 'one' && boss.armour <= T.last && fight.foe !== 'lastRun' && fight.foe !== 'gone' && !isAtAltar()) {
     if (fight.foe === 'altarRun') foePlan.ramp = undefined;
     foePlan.decided.clear();
-    if (arcOf(boss.foe.arc).kind === 'wall') setLane('L2.out');
     setFoe('lastRun');
     say('HE RUNS');
   }
-  if (fight.stage === 'two' && boss.armour <= 0 && fight.mode !== 'crash') {
+  if (fight.stage === 'two' && boss.armour <= 0) {
     stopEverything();
     setPhase('collapse');
     return;

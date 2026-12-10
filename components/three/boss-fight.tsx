@@ -461,13 +461,6 @@ function onEvent(e: FightEvent, s: S, parent: Group, fx: Fx) {
     case 'bolt':
       burstAt(fx, s, fight.pos.x, fight.pos.y + 12, fight.pos.z, 26);
       break;
-    case 'struck':
-      break;
-    case 'hop':
-      fx.sparks.spawn(s.clock, fight.pos.x, fight.pos.y, fight.pos.z, 0, 1, 0, 8, 8, 1);
-      break;
-    case 'leap':
-      break;
     case 'dash':
       burstAt(fx, s, fight.pos.x, fight.pos.y + 1, fight.pos.z, 7);
       break;
