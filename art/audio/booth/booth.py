@@ -20,11 +20,8 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
-import urllib.error
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -534,11 +531,13 @@ class Interface:
         self.index = hits[0]
         self.device = devices[self.index]
         self.name = self.device["name"]
+        # PortAudio lists devices once, when it starts: plugging one in later needs a restart to be seen.
+        self.stereo_outputs = [d["name"] for d in devices if d["max_output_channels"] >= 2]
         if self.device["max_input_channels"] <= max(engine.chans):
             raise RuntimeError(f"{self.name} has {self.device['max_input_channels']} inputs; --pick asks for {engine.picks}")
 
     def outputs(self):
-        return [d["name"] for d in self.sd.query_devices() if d["max_output_channels"] >= 2]
+        return self.stereo_outputs
 
     def default_output(self):
         if self.device["max_output_channels"] >= 2:
@@ -1083,7 +1082,7 @@ def main():
         sys.exit(str(e))
     server = serve(booth, a.port)
     print(f"booth: http://localhost:{a.port}   in {engine.input_name} {picks}   out {engine.output_name}   "
-          f"latency {engine.lat_in * 1000:.1f} + {engine.lat_out * 1000:.1f} ms")
+          f"latency {engine.lat_in * 1000:.1f} + {engine.lat_out * 1000:.1f} ms", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
