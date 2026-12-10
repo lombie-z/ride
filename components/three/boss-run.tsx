@@ -36,6 +36,7 @@ import { Flip } from './boss-flip';
 import { BossHands } from './boss-hands';
 import { precompile } from './precompile';
 import { RunDress } from './run-dress';
+import { makeGateRigs, type Rig } from './run-gates';
 
 // The run-in (art/boss/SITE.md, concept-boss-alarm-run, concept-boss-armoury): the gates and traps in the RunMoving group scrubbed by boss.u from ring.run.events, their sparks, steam and sound;
 // the boost that sparks and barely works (ride.boostPress: no ghost, a lurch of 10 m and a lockout); the armoury's halt, the weapons let down on hoists to be taken, the shutter, and the exit
@@ -67,6 +68,8 @@ const HANG = 2.5;
 const REACH = 2.5;
 /** A clip: speed kept, how far the door kicks back up, how quick (s), the red flash. */
 const CLIP = { keep: 0.35, floor: 10, rebound: 3.6, up: 0.12, lockout: 0.6, shake: 0.5 };
+/** The air clearing for a gate: seconds before contact it starts, after it lingers, and how fast it comes and goes (per s). */
+const CRISP = { lead: 2.4, after: 0.7, in: 3, out: 1.6 };
 /** The first gate's teaching: the speed the ride slows to down to it (m/s), and how long before the door starts the ghost presses (s). */
 const TEACH = { speed: 28, lead: 0.74, pixel: 2 };
 
@@ -205,6 +208,7 @@ function resetRun() {
     flash: 0,
     bench: -1,
   });
+  boss.crisp = 0;
   run.fx.length = 0;
   restGates();
   Object.assign(bossHands, { held: false, pose: 'bars' });
@@ -244,9 +248,12 @@ type Piece = {
   gate: Gate | null;
   door: Mesh | null;
   doorRest: Matrix4;
+  /** What the gate shows: components/three/run-gates.ts. */
+  rig: Rig | null;
 };
 type Pieces = {
   group: Object3D;
+  rigs: ReturnType<typeof makeGateRigs>;
   list: Piece[];
   kerb: Object3D | null;
   kerbStood: Quaternion;
@@ -332,6 +339,7 @@ function gatherPieces(): Pieces | null {
     gate: null,
     door: null,
     doorRest: new Matrix4(),
+    rig: null,
   }));
   moving.traverse((o) => {
     const mesh = o as InstancedMesh;
@@ -364,6 +372,7 @@ function gatherPieces(): Pieces | null {
   });
   // The doors: where the gap is, a leaf's width of the short one's shape, shifted across by the gap's 5 m (the glb's y is three's -z).
   run.gates = [];
+  const rigs = makeGateRigs();
   for (const p of list) {
     const src = p.short[0];
     if (p.event.kind !== 'gate') continue;
@@ -378,6 +387,7 @@ function gatherPieces(): Pieces | null {
     door.matrix.copy(p.doorRest);
     src.mesh.parent?.add(door);
     p.door = door;
+    p.rig = rigs.make(p.gate.i, door, p.doorRest, { at: runPoint }, p.event.s, HANG, CLEAR_DEPTH, LONG_TRAVEL);
   }
   const kerb = bossGroup('Run')?.getObjectByName('City5alarm_kerb_platei') ?? null;
   const bench = armoury.getObjectByName('City5armoury_benchi') ?? null;
@@ -385,6 +395,7 @@ function gatherPieces(): Pieces | null {
   const exit = armoury.getObjectByName('City5armoury_exit_shutteri') ?? null;
   return {
     group: moving,
+    rigs,
     list,
     kerb,
     kerbStood: kerb ? kerb.quaternion.clone() : new Quaternion(),
@@ -923,6 +934,7 @@ definePhase('run', 'run', {
     stepRun(dt, u);
   },
   exit(to) {
+    boss.crisp = 0;
     if (!to) stopAlarmVoice();
   },
 });
@@ -984,8 +996,22 @@ function stepRun(dt: number, u: number) {
   if (spiral && !boss.look) boss.look = SPIRAL_VIEW;
   else if (!spiral && boss.look === SPIRAL_VIEW) boss.look = null;
   stepGates(dt, u);
+  clearAir(dt, u);
   teachGate(dt, u);
   stepHalt(dt, u);
+}
+
+/** The air clears for a gate (boss.crisp): up from CRISP.lead s short of the door, back down a moment after it's passed, so what the rider has to read is sharp then and it's all murk and smear again after. */
+function clearAir(dt: number, u: number) {
+  const speed = Math.max(ride.drive.speed, 10);
+  let want = 0;
+  if (run.state === 'ride') {
+    for (const g of run.gates) {
+      const t = (g.s - REACH - u) / speed;
+      if (t < CRISP.lead && t > -CRISP.after) want = 1;
+    }
+  }
+  boss.crisp += (want - boss.crisp) * (1 - Math.exp(-dt * (want > boss.crisp ? CRISP.in : CRISP.out)));
 }
 
 /** The first gate teaches it: slowed a little down to it, and the ghost of a pointer pressing the boost for it, till one press is made (and again at the next gates, if not). */
@@ -1251,6 +1277,7 @@ export function BossRun() {
       buttons.current = null;
       if (current.fx) for (const f of current.fx.all) f.dispose();
       current.fx = null;
+      current.pieces?.rigs.dispose();
       current.pieces = null;
     };
   }, []);
@@ -1290,6 +1317,7 @@ export function BossRun() {
     // The pieces, as the run's glb comes and goes.
     const moving = bossGroup('RunMoving');
     if (current.pieces && current.pieces.group !== moving) {
+      current.pieces.rigs.dispose();
       current.pieces = null;
       current.lamps = [];
     }
@@ -1312,6 +1340,10 @@ export function BossRun() {
     if (phase && pieces && u >= 0) {
       poseKerb(pieces, fx, clock);
       scrubPieces(pieces, u);
+      for (const p of pieces.list) {
+        const g = p.gate;
+        if (g && p.rig) p.rig.update(clock, g, g.s - REACH - u, (g.depth - HANG) / (LONG_TRAVEL - HANG));
+      }
       // The shutter's rise.
       if (run.shutter >= 0 && run.shutter < 1 && pieces.shutter) {
         run.shutter = Math.min(1, run.shutter + dt / SHUTTER.seconds);

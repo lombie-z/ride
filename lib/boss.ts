@@ -156,6 +156,8 @@ export const boss = {
   /** How far the light's gone to the run's red, then the ring's blue (lib/look.ts), 0 to 1. */
   red: 0,
   cold: 0,
+  /** 0 to 1: the run's gates ask for the air to clear (less blur, the red thinned, a longer sight) for the second or two a gate's in play (components/three/boss-run.tsx). */
+  crisp: 0,
   /** The press that rides on's been made: it goes once the road's in. */
   asked: false,
 };
