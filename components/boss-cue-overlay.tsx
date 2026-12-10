@@ -76,7 +76,8 @@ export function BossCueOverlay() {
       const tall = Math.round(body * open);
       // (TAKE's up over the offered weapons, so it sits above them.)
       const cy = Math.round(h * (word === 'TAKE' ? 0.1 : 0.27));
-      if (tall > 0) {
+      // (Under three rows it's no band, just a green line across the view as it opens or shuts.)
+      if (tall >= 3) {
         const y0 = Math.round(cy - tall / 2);
         g.fillStyle = 'rgba(1, 6, 3, 0.9)';
         g.fillRect(0, y0, w, tall);
@@ -96,9 +97,9 @@ export function BossCueOverlay() {
           }
         }
       }
-      if (open > 0.6) {
+      if (open > 0.6 && tall >= 3) {
         // Its letters settling one by one, in the band's first half.
-        const settled = calm ? word.length : Math.floor(Math.min(1, Math.max(0, (u - 0.06) / (CUE_SECONDS * 0.38))) * word.length);
+        const settled = calm ? word.length : Math.floor(Math.min(1, Math.max(0, (u - 0.04) / (CUE_SECONDS * 0.26))) * word.length);
         const shown = [...word].map((c, i) => (i < settled ? c : '#%/=+*'[Math.floor(hash(i + Math.floor(u * 22)) * 6)])).join('');
         const font = Math.round(wordCss / textPx);
         text.font = `${font}px ${print}`;

@@ -459,6 +459,15 @@ function onEvent(e: FightEvent, s: S, parent: Group, fx: Fx) {
       burstAt(fx, s, fight.pos.x, fight.pos.y + 2, fight.pos.z, 12);
       fx.sparks.spawn(s.clock, fight.pos.x, fight.pos.y, fight.pos.z, 0, 1, 0, 20, 20, 1);
       break;
+    case 'shield':
+      // The shield's formed: a small arc-burst on him. (Bare, the view's cue is all.)
+      if (!e.bare) burstAt(fx, s, fight.pos.x, fight.pos.y + 1.5, fight.pos.z, 10);
+      break;
+    case 'broke':
+      // Its end: bigger than its forming, and sparks off it.
+      burstAt(fx, s, fight.pos.x, fight.pos.y + 1.5, fight.pos.z, 20);
+      fx.sparks.spawn(s.clock, fight.pos.x, fight.pos.y + 1.5, fight.pos.z, 0, 1, 0, 16, 16, 1, 0.3);
+      break;
     case 'bolt':
       burstAt(fx, s, fight.pos.x, fight.pos.y + 12, fight.pos.z, 26);
       break;

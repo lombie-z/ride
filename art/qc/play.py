@@ -75,7 +75,7 @@ STATE = """() => { const r = window.__ride; if (!r) return null; const b = r.bos
     metal: F && F.metal && (() => { const m = F.metal, un = Math.sqrt(innerWidth * innerHeight) / 133; return { teach:m.teach, on:m.on, done:m.done, round:m.round, heat:m.heat, over:m.over, arcing:m.arcing, slow:m.slow, amount:m.shield.amount, hits:m.shield.hits, taken:m.shield.taken, fine:m.shield.fine, at:m.at, sy:(m.at.top+m.at.bottom)/2/innerHeight, sx:m.at.x/innerWidth, view:{look:b.view.look,pitch:b.view.pitch,fov:b.view.fov}, slope:(b.me&&window.__fight.arcAt(b.me.arc,b.me.s).slope)||0, beads:m.beads.map(q=>({x:q.x*un,y:q.y*un})) }; })(),
     fork: ff && ff.fork && { pick:ff.fork.pick, taken:ff.fork.taken, dist:ff.fork.dist, branches:ff.fork.branches.map(x=>({ramp:x.ramp,toHim:x.toHim,word:x.word})) },
     trace: T && {a:T.active, x:T.x, y:T.y, teach:T.teaching, lvl:T.level, lost:T.lost},
-    rh: {a:rh.active, teach:rh.teaching, clock:rh.clock, slow:rh.slow, c: rh.circles.map(c=>{ const p = c.follow ? c.follow() : c; return {x:p.x,y:p.y,at:c.at}; })},
+    rh: {a:rh.active, teach:rh.teaching, clock:rh.clock, slow:rh.slow, landed:rh.landed, hits:rh.hits, c: rh.circles.map(c=>{ const p = c.follow ? c.follow() : c; return {x:p.x,y:p.y,at:c.at}; })},
     mem: m && {open:m.open, phase:m.phase, step:!!m.step, pressed:m.pressed, seq:m.sequence, rule:m.rule, strikes:m.strikes, round:m.round, status:m.status,
           tiles:m.tiles.map(t=>({sx:t.sx, sy:t.sy, truth:M.truthOf(t), slot:t.slot}))},
     th: Th && {stage: Th.three.stage, legs: Th.three.legs, rams: Th.three.rams, cover: Th.three.cover, ct: Th.collapse.t, left: Th.collapse.left},
@@ -206,18 +206,29 @@ class Run:
 
     def play_circles(s, rh, lose=False):
         c = rh['c'][0]; left = c['at'] - rh['clock']; cid = round(c['at'], 2)
+        now = time.time()
+        # (How long between ticks while circles are up: a bot that looks too seldom misses a ring's whole window, which is the bot's fault and not the game's.)
+        gap = now - getattr(s, 'lastCircleTick', now); s.lastCircleTick = now
+        s.circleGap = max(getattr(s, 'circleGap', 0), gap if gap < 2 else 0)
+        s.seenCircles = getattr(s, 'seenCircles', {})
         if rh['teach']:
             if c['x'] > 0:
                 s.click(c['x'] * W, c['y'] * H); s.log('teaching click'); time.sleep(.2)
             return
         if lose: return
-        if -.2 < left < .05:
+        # (A tap takes a few ms to land, more on a slow page: it's started a little ahead of the beat on touch.)
+        ahead = .10 if A.touch else .05
+        if -.2 < left < ahead:
             if cid not in s.clicked:
                 s.clicked.add(cid)
-                if random.random() <= A.skill:
+                s.seenCircles[cid] = 'tapped' if random.random() <= A.skill else 'skipped (the bot'"'"'s own skill roll)'
+                if s.seenCircles[cid] == 'tapped':
+                    t0 = time.time()
                     s.click(c['x'] * W, c['y'] * H)
-                    # (Past where it was aimed, the next tick.)
+                    s.log(f"  tap circle {c['x']*W:.0f},{c['y']*H:.0f} left {left:+.3f} took {1000*(time.time()-t0):.0f}ms tick gap max {1000*s.circleGap:.0f}ms hits {rh['hits']}/{rh['landed']} circles {[(round(q['x']*W),round(q['y']*H)) for q in rh['c']]}")
+                else: s.log(f'  circle {cid} skipped by the bot'"'"'s skill roll')
         else:
+            if cid not in s.seenCircles and left < -.2: s.seenCircles[cid] = 'window missed'; s.log(f'  !! circle {cid} slipped past between ticks (gap max {1000*s.circleGap:.0f}ms)'); s.anomaly('bot-missed-window')
             s.move(c['x'] * W, c['y'] * H, hover=True)
 
     def fight(s, st):
@@ -229,6 +240,10 @@ class Run:
                 pass
             s.play_memory(st['mem'])
             return
+        rr = st['rh']
+        if (rr['hits'], rr['landed']) != s.last.get('rh'):
+            s.last['rh'] = (rr['hits'], rr['landed'])
+            if ph == 'two': s.log(f"  shots hits {rr['hits']} landed {rr['landed']} armour {st['armour']:.2f} hull {(st['f'] or {}).get('hull')}")
         if st['rh']['a'] and st['rh']['c']:
             s.mhold(False)
             s.lift()

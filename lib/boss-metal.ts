@@ -18,10 +18,13 @@ const BEAD = { min: 2.2, max: 3.8, pool: 7.5, takenAt: 8 };
 /** The share of a round's metal that makes a whole shield. */
 const WHOLE = 0.5;
 const SETTLE = 0.9;
-const SHARDS = 34;
+const SHARDS = 48;
+/** How long the beat when the shield's formed (or found bare) and the shield's break last (s): components/boss-metal.ts draws them off these. */
+export const BEAT = 0.62;
+export const BREAK = 0.7;
 
 export type Bead = { x: number; y: number; vx: number; vy: number; r: number; free: number; w: number };
-type Bit = { x: number; y: number; vx: number; vy: number; life: number; size: number; hot: boolean };
+type Bit = { x: number; y: number; vx: number; vy: number; life: number; size: number; hot: boolean; chrome?: boolean };
 
 /** Units to CSS px: the same area of view in units whatever its shape. */
 export const metalUnit = (w: number, h: number) => Math.sqrt(w * h) / 133;
@@ -57,6 +60,10 @@ export const metal = {
   bits: [] as Bit[],
   /** His shield: how much of him it covers, shots it'll take, shots it's taken, how clean. */
   shield: { amount: 0, hits: 0, taken: 0, fine: 1 },
+  /** The beat that says the metal's done: seconds since the shield came clean (or since it was found there'd be none), whether he's bare, and that it's this frame. */
+  beat: { t: 9, bare: false, now: false },
+  /** The shield's break: seconds since, and where, in units. */
+  broke: { t: 9, x: 0, y: 0 },
   /** This frame's, for the sounds. */
   boiled: 0,
   arrived: 0,
@@ -101,6 +108,7 @@ export function startMetal(round: number) {
   metal.expected = WHOLE * (row.seconds / row.every) * ((BEAD.min + BEAD.max) / 2) ** 2;
   metal.beads.length = 0;
   metal.shield.fine = 0;
+  metal.beat.t = 9;
 }
 
 export function resetMetal() {
@@ -109,6 +117,8 @@ export function resetMetal() {
   metal.arcs.length = 0;
   metal.bits.length = 0;
   Object.assign(metal.shield, { amount: 0, hits: 0, taken: 0, fine: 1 });
+  Object.assign(metal.beat, { t: 9, bare: false, now: false });
+  metal.broke.t = 9;
 }
 
 function burst(x: number, y: number, n: number, speed: number, hot: boolean) {
@@ -192,6 +202,7 @@ export function updateMetal(dt: number, w: number, h: number, pointer: { x: numb
   metal.W = w / unit;
   metal.H = h / unit;
   metal.boiled = 0;
+  metal.beat.now = false;
   metal.arrived = 0;
   metal.overheated = false;
   const { W, H, shield } = metal;
@@ -290,7 +301,12 @@ export function updateMetal(dt: number, w: number, h: number, pointer: { x: numb
       if (!shield.hits) shield.amount = 0;
     }
   } else carried = shield.amount;
+  const was = shield.fine;
   if (metal.done) shield.fine = Math.min(1, shield.fine + dt / SETTLE);
+  // The shield's come clean, or there's none to: the beat the shots have to refer to.
+  metal.beat.t += dt;
+  metal.broke.t += dt;
+  if (metal.done && was < 1 && shield.fine >= 1) Object.assign(metal.beat, { t: 0, bare: !shield.hits, now: true });
   updateBits(dt);
 }
 let carried = 0;
@@ -328,10 +344,12 @@ export function strikeShield(): 'bare' | 'held' | 'fell' {
       vx: Math.cos(a) * (12 + Math.random() * 30),
       vy: Math.sin(a) * (10 + Math.random() * 18) - 14,
       life: 0.5 + Math.random() * 0.7,
-      size: 1 + Math.random() * 1.6,
+      size: 1 + Math.random() * 2.2,
       hot: true,
+      chrome: true,
     });
   }
+  Object.assign(metal.broke, { t: 0, x, y });
   s.amount = 0;
   s.taken = 0;
   carried = 0;
