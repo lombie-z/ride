@@ -18,8 +18,7 @@ import { releaseTrace, startTrace, trace } from '@/lib/trace';
 // trail, to keep the pointer on as it wanders, holding on: the surge builds the longer it's kept up (lib/trace.ts); in the hive, a press starts a run of circles, 111 to 666, to click on the heart's beat, for the boost (lib/rhythm.ts); in the desert, dragging
 // it back, down the screen toward the rider (or holding Space), draws it back along its rail like a slingshot, and
 // letting go launches the bike; in the core, a press phases it out for a few seconds of far greater speed. There's no getting off by scrolling (easy to do by accident while finding the controls):
-// the way back is on the map, once in the chrome city (ride.request.back, from the map's green city,
-// components/three/holomap.tsx).
+// the way off is the small button by the sound button, two presses (ride.request.back); the map has only the way on.
 /** The boost button's feature in the zone the bike's in. */
 const feature = () => featureHere();
 /** How long the boss's way off waits for its second press (ms). */
@@ -28,11 +27,11 @@ const LEAVE_ARMED = 3000;
 export function RideButton() {
   const button = useRef<HTMLButtonElement>(null);
   const boostButton = useRef<HTMLButtonElement>(null);
-  const backButton = useRef<HTMLButtonElement>(null);
+  const goButton = useRef<HTMLButtonElement>(null);
   const onButton = useRef<HTMLButtonElement>(null);
   const [mounted, setMounted] = useState(false);
   const [muted, setMuted] = useState(false);
-  // In the boss's fight, the way off: no map there. A second press within LEAVE_ARMED does it, as a fight's long to lose by a slip.
+  // The way off, the whole ride (the map has no way back): a second press within LEAVE_ARMED does it, as a slip's easy.
   const [fighting, setFighting] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const leavingTimer = useRef(0);
@@ -92,7 +91,7 @@ export function RideButton() {
     let started = false;
     let inFight = false;
     const tick = () => {
-      const nowInFight = ride.mounted && !!boss.phase && boss.phase !== 'ending' && !offTheBike();
+      const nowInFight = ride.mounted && boss.phase !== 'ending' && !offTheBike();
       if (nowInFight !== inFight) {
         inFight = nowInFight;
         setFighting(nowInFight);
@@ -128,7 +127,7 @@ export function RideButton() {
           boost.style.visibility = b.shown && !offTheBike() ? 'visible' : 'hidden';
         }
         for (const [b, r] of [
-          [backButton.current, ride.mapBack],
+          [goButton.current, ride.mapGo],
           [onButton.current, ride.mapOn],
         ] as const) {
           if (!b) continue;
@@ -138,6 +137,7 @@ export function RideButton() {
           b.style.visibility = r.shown ? 'visible' : 'hidden';
         }
         const on = onButton.current;
+        if (goButton.current) goButton.current.dataset.zone = ZONES[ride.zone + 1]?.id ?? 'boss';
         const next = ZONES[ride.zone + 1];
         if (on && next && on.dataset.zone !== next.id) {
           on.dataset.zone = next.id;
@@ -342,13 +342,13 @@ export function RideButton() {
           </svg>
         </button>
       )}
-      {/* The boss's way off: two presses. */}
+      {/* The way off, in the corner by the sound: quiet, and two presses. */}
       {fighting && (
         <button
           type="button"
           aria-label={leaving ? 'Press again to get off the bike' : 'Get off the bike'}
           onClick={pressLeave}
-          className="pointer-events-auto absolute right-16 bottom-4 flex h-10 min-w-10 cursor-pointer items-center justify-center gap-2 rounded-full bg-black/55 px-2.5 font-mono text-[#9dff7a] text-xs outline-none backdrop-blur-sm focus-visible:ring-2 focus-visible:ring-[#7dff6a]"
+          className={`pointer-events-auto absolute right-16 bottom-4 flex h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-black/55 px-2.5 font-mono text-[#9dff7a] text-xs outline-none backdrop-blur-sm transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#7dff6a] ${leaving ? 'opacity-100' : 'opacity-55'}`}
         >
           {leaving && <span>GET OFF?</span>}
           <svg
@@ -366,25 +366,25 @@ export function RideButton() {
           </svg>
         </button>
       )}
-      {/* Over the map's green city: the way back. */}
+      {/* Over the map's way-on chip, at its foot: ride on. (The place itself has the same, below.) */}
       <button
-        ref={backButton}
+        ref={goButton}
         type="button"
-        aria-label="Ride back to the green city"
+        aria-label="Ride on to the next place"
         onClick={() => {
-          ride.request.back = true;
+          ride.request.on = true;
         }}
         onPointerEnter={() => {
-          ride.mapBack.hover = 1;
+          ride.mapGo.hover = 1;
         }}
         onPointerLeave={() => {
-          ride.mapBack.hover = 0;
+          ride.mapGo.hover = 0;
         }}
         onFocus={() => {
-          ride.mapBack.hover = 1;
+          ride.mapGo.hover = 1;
         }}
         onBlur={() => {
-          ride.mapBack.hover = 0;
+          ride.mapGo.hover = 0;
         }}
         className="pointer-events-auto invisible absolute top-0 left-0 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-[#7dff6a]"
       />
