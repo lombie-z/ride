@@ -65,3 +65,6 @@ art/renders/trace-options.png
 
 # The boss blockout stills and contact sheet: rebuilt by art/boss/blockout.py and sheet.py
 art/renders/boss/
+
+# What the play-through bot leaves (art/qc/play.py)
+art/qc/out/
