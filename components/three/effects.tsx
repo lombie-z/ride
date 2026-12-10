@@ -148,7 +148,8 @@ export function Effects({ sun, pixel }: { sun: Mesh | null; pixel: number }) {
         (1 + 0.8 * surge + 0.8 * fire + 2.4 * ride.drive.pump - 0.45 * ghost) *
         (three.stage === 'copy' || three.stage === 'burst' || three.stage === 'circles' || boss.phase === 'two' ? 0.4 : 1);
     if (speedBlur.current) speedBlur.current.set(Math.min(blur, 3.4), surge, fire, veins, ride.drive.beat, hive * Math.min(1, ride.drive.pump * 1.5), ghost);
-    if (speedBlur.current) speedBlur.current.surgeLook = trace.look;
+    // (Stage two's glass edge is cold: a quarter on the look's number says so to the shader, which still reads it as the same look.)
+    if (speedBlur.current) speedBlur.current.surgeLook = trace.look + (metal.edge > 0.002 && metal.edge >= ride.drive.surge ? 0.25 : 0);
     gate(speedBlur.current, blur > 0.002 || surge > 0.002 || fire > 0.002 || veins > 0.002 || ghost > 0.002);
     if (liquid.current) {
       const { cover, leaving } = washCover();
