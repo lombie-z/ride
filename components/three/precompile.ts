@@ -1,6 +1,38 @@
-import { type Camera, type Object3D, type Scene, type WebGLRenderer, WebGLRenderTarget } from 'three';
+import { type Camera, HalfFloatType, type InstancedMesh, type Mesh, type Object3D, type Scene, type WebGLRenderer, WebGLRenderTarget } from 'three';
+import { ride } from '@/lib/ride';
 
 let linear: WebGLRenderTarget | null = null;
+
+/**
+ * The warm draws' pace: one no sooner than this after the last (ms), only once frames have run clean this long (ms), and only this many seconds into the ride (past the
+ * get-on's own stalls). (A program's two draws, one into each kind of buffer, are two turns: together in one they were a frame of a quarter of a second, apart they're
+ * half that each.)
+ */
+const WARM = { apart: 750, calm: 300, after: 10 };
+
+/**
+ * Runs `work` with every light in the world counted, as it'll be on the ride (the bike's headlight and lamp hang in a group that's
+ * hidden until then). A program's key holds how many lights of each kind there are, so one made or drawn without them is another
+ * program from the one the ride draws with, and that one is made, cold, on the first frame it's seen: 18 of the chrome city's,
+ * a second and a half's stall as it was placed.
+ */
+function withLights<T>(world: Object3D, work: () => T): T {
+  const shown: Object3D[] = [];
+  world.traverse((o) => {
+    if (!(o as { isLight?: boolean }).isLight) return;
+    for (let a: Object3D | null = o; a; a = a.parent) {
+      if (!a.visible) {
+        a.visible = true;
+        shown.push(a);
+      }
+    }
+  });
+  try {
+    return work();
+  } finally {
+    for (const a of shown) a.visible = false;
+  }
+}
 
 type Program = { getUniforms: () => unknown };
 const linked = new WeakSet<Program>();
@@ -31,16 +63,129 @@ async function linkNew(gl: WebGLRenderer) {
  * Compiles an object's programs ahead of drawing it, in the background, against `scene`'s lights: as it'll be drawn,
  * into the post's linear buffer (components/three/effects.tsx). (Compiled for the canvas's sRGB instead, every one was
  * compiled again on first sight, stalling that frame: 100 to 300 ms as a bike's morph began.) Resolves once they're
- * linked as well (see link()).
+ * linked as well (see link()). With `ahead`, what's loaded on the ride (a city, a bike), its programs are then drawn once, a
+ * program at a time (see warmAhead()).
  */
-export function precompile(gl: WebGLRenderer, object: Object3D, camera: Camera, scene: Scene) {
+export function precompile(gl: WebGLRenderer, object: Object3D, camera: Camera, scene: Scene, ahead = false) {
   linear ??= new WebGLRenderTarget(1, 1);
   const before = gl.getRenderTarget();
   gl.setRenderTarget(linear);
-  const done = gl.compileAsync(object, camera, scene);
+  const done = withLights(scene, () => gl.compileAsync(object, camera, scene));
   gl.setRenderTarget(before);
   return done.then(async (compiled) => {
     await linkNew(gl);
+    // (Not waited for: the draws below go on in the background, a program at a time.)
+    if (ahead) warmAhead(gl, scene, camera, object).catch(() => {});
     return compiled;
   });
+}
+
+let slowAt = 0;
+let lastWarm = 0;
+let watching = false;
+/** Notes when a frame last ran long, so the warm draws wait for calm. */
+function watch() {
+  if (watching || typeof window === 'undefined') return;
+  watching = true;
+  let last = performance.now();
+  const tick = (t: number) => {
+    if (t - last > 50) slowAt = t;
+    last = t;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+let small: WebGLRenderTarget | null = null;
+let multi: WebGLRenderTarget | null = null;
+const renderable = (o: Object3D) => {
+  const m = o as unknown as { isMesh?: boolean; isPoints?: boolean; isLine?: boolean; isSprite?: boolean };
+  return m.isMesh || m.isPoints || m.isLine || m.isSprite;
+};
+
+/**
+ * Draws one mesh, nothing else in the world, into two tiny buffers: the kind the post draws the world into, and the 4x multisampled
+ * kind the street's mirror draws into (components/three/wet-road.tsx). A program's first draw into each is a stall on a cold shader
+ * cache (100 to 350 ms, the GPU process finishing its compile; the mirror's first sight of the chrome city, 1.4 s), and after one
+ * it's free, so it's paid here, one program at a time and well before the city shows, not where it first appears. Shown whatever
+ * its own logic says, culling off, an instanced mesh as one instance.
+ */
+function warmDraw(gl: WebGLRenderer, world: Scene, camera: Camera, mesh: Mesh, which: 0 | 1) {
+  small ??= new WebGLRenderTarget(8, 8, { type: HalfFloatType });
+  multi ??= new WebGLRenderTarget(8, 8, { type: HalfFloatType, samples: 4 });
+  const undo: (() => void)[] = [];
+  const flip = (o: Object3D, visible: boolean) => {
+    if (o.visible === visible) return;
+    const was = o.visible;
+    o.visible = visible;
+    undo.push(() => {
+      o.visible = was;
+    });
+  };
+  world.traverse((o) => {
+    if (!renderable(o)) return;
+    if (o !== mesh) return flip(o, false);
+    const culled = mesh.frustumCulled;
+    mesh.frustumCulled = false;
+    undo.push(() => {
+      mesh.frustumCulled = culled;
+    });
+    for (let a: Object3D | null = o; a; a = a.parent) flip(a, true);
+    const many = o as InstancedMesh;
+    if (many.isInstancedMesh && many.count === 0) {
+      many.count = 1;
+      undo.push(() => {
+        many.count = 0;
+      });
+    }
+  });
+  const before = gl.getRenderTarget();
+  const { needsUpdate, autoUpdate } = gl.shadowMap;
+  gl.shadowMap.needsUpdate = false;
+  gl.shadowMap.autoUpdate = false;
+  try {
+    withLights(world, () => {
+      gl.setRenderTarget(which ? multi : small);
+      gl.render(world, camera);
+    });
+  } finally {
+    gl.setRenderTarget(before);
+    gl.shadowMap.needsUpdate = needsUpdate;
+    gl.shadowMap.autoUpdate = autoUpdate;
+    for (const u of undo) u();
+  }
+}
+
+/** The meshes under an object, one for each program (the first draw of a program is what stalls; a mesh of its own layout after it is cheap). */
+function kindsOf(gl: WebGLRenderer, root: Object3D) {
+  const seen = new Set<string>();
+  const meshes: Mesh[] = [];
+  root.traverse((o) => {
+    const m = o as Mesh;
+    if (!m.isMesh || m.type === 'Reflector' || !m.material || Array.isArray(m.material)) return;
+    const program = (gl.properties.get(m.material) as { currentProgram?: { id: number } }).currentProgram;
+    const kind = program ? `p${program.id}` : `${m.material.uuid}|${(m as InstancedMesh).isInstancedMesh ? 'i' : ''}`;
+    if (seen.has(kind)) return;
+    seen.add(kind);
+    meshes.push(m);
+  });
+  return meshes;
+}
+
+/** Draws each kind of mesh under an object once (see warmDraw), a program at a time, while the ride's going smoothly. */
+async function warmAhead(gl: WebGLRenderer, world: Scene, camera: Camera, root: Object3D) {
+  watch();
+  for (const mesh of kindsOf(gl, root)) {
+    for (const which of [0, 1] as const) {
+      for (;;) {
+        const now = performance.now();
+        if (!document.hidden && ride.mounted && ride.drive.time >= WARM.after && now - lastWarm >= WARM.apart && now - slowAt >= WARM.calm) break;
+        await sleep(50);
+      }
+      if (!mesh.parent) break;
+      warmDraw(gl, world, camera, mesh, which);
+      lastWarm = performance.now();
+    }
+  }
 }
