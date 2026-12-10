@@ -126,8 +126,14 @@ export const STAGES = {
   },
 };
 
-/** Stage two's shots: what one does through the shield, the shield's falling off him; a miss (he answers it), and a shield that came up over this much (so does he). */
-const SHOTS = { shielded: 0.012, falls: 0.09, miss: 0.07, fullAt: 0.6, lead: 0.45, answerAfter: 0.5 };
+/**
+ * Stage two's shots: what one does through the shield, the shield's falling off him; a miss (he answers it), and a shield that came up over this much (so does he, for `answer`).
+ * (A shot through the shield took 0.012, a miss 0.07 and his answer 0.14: a round of a whole shield and one shot missed, a phone's usual, took a fiftieth of his armour and a fifth
+ * of the hull, and the stage ran seven minutes to a death at his last tenth.)
+ */
+const SHOTS = { shielded: 0.028, falls: 0.09, miss: 0.05, answer: 0.1, fullAt: 0.6, lead: 0.45, answerAfter: 0.5 };
+/** Where a restart picks the stage up: his armour and trips as he left the altar, struck, if he's been (a death after it isn't the whole stage again). */
+let kept: { stage: StageId; armour: number; trips: number } | null = null;
 
 /** What takes the hull, and how it comes back. Strikes per hunt: he stops after this many. */
 const HULL = { arc: 0.14, ram: 0.2, lock: 0.1, regen: 0.006, regenAfter: 8, strikes: 2, range: 72, charge: 1.05, between: 1.3 };
@@ -883,6 +889,7 @@ function openTaser() {
       foePlan.altarHold = 1.7;
       hurtFoe(T.taser);
       fight.hull = Math.min(1, fight.hull + 0.15);
+      if (fight.stage) kept = { stage: fight.stage, armour: boss.armour, trips: foePlan.trips };
     },
     onLose: () => {
       afterTaser();
@@ -1190,6 +1197,10 @@ function begin(stage: StageId, why: 'start' | 'advance' | 'restart') {
   forkSeen = '';
   Object.assign(foePlan, { rounds: 0, ramp: undefined, turn: 0, trips: 0, strikes: 0, apart: 0, quiet: 0, strikeIn: 0 });
   foePlan.decided.clear();
+  if (why === 'restart' && kept?.stage === stage) {
+    boss.armour = kept.armour;
+    foePlan.trips = kept.trips;
+  } else kept = null;
   gantry = { id: '', dist: 0 };
   blend.t = 1;
   fireIn = 1.5;
@@ -1488,7 +1499,7 @@ function update(dt: number, u: number) {
       answerIn -= dt;
       if (answerIn <= 0) {
         fight.foeBolt = 0.42;
-        damage(HULL.arc, 'arc');
+        damage(SHOTS.answer, 'arc');
       }
     }
     if (metal.beat.now) {
