@@ -114,6 +114,8 @@ const CHROME_RAILS_BEFORE = 150;
 // How far before the chrome city the towers by its side of the road sink away; and the left side's, close by.
 const SINK_BEFORE = 380;
 const SINK_LEFT_BEFORE = 170;
+/** The left wall comes down by steps, not at one end: over this far back from there the towers sink a little more each, a skyline stepping down into the haze. */
+const SINK_LEFT_STEPS = 330;
 
 export function DriveStreet() {
   const { scene } = useGLTF(CITY_URL, DRACO_PATH);
@@ -267,7 +269,13 @@ export function DriveStreet() {
     const eased = tr.clear * tr.clear * (3 - 2 * tr.clear);
     // Nearing the second city, its side of the road (the right: across the water) opens up: the towers there sink away
     // into the haze below (eased) as the train's beam rises. (On the left, only those nearest its road.)
-    const sinkAt = (along: number, s: number) => (along > cityAt - (s > 0 ? SINK_BEFORE : SINK_LEFT_BEFORE) ? eased : 0);
+    const sinkAt = (along: number, s: number) => {
+      if (s > 0) return along > cityAt - SINK_BEFORE ? eased : 0;
+      // (The left side's a wall along the bike: ended in a step, its end sweeps across the whole view as it passes, onto bare sky.)
+      const from = cityAt - SINK_LEFT_BEFORE - SINK_LEFT_STEPS;
+      const t = Math.min(1, Math.max(0, (along - from) / SINK_LEFT_STEPS));
+      return eased * t * t * (3 - 2 * t);
+    };
 
     for (let k = from; k < from + tiles; k++) {
       const a = (k + 0.5) * TILE;

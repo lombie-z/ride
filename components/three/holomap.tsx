@@ -31,6 +31,8 @@ import { holoShared, MARKER, markerMaterial, panelMaterial, roadMaterial, terrai
 const PANEL = { w: 0.38, h: 0.27 };
 /** The land's size on it, and how far it's tipped toward the eye (flat, at 0). */
 const LAND = { w: 0.28, d: 0.19, tilt: 0.92 };
+/** How much of the view the terminal may fill across, and up (the rest's margin); and the least a button is on screen (px). */
+const FIT = { across: 0.9, up: 0.78, edge: 0.04, button: 44 };
 const view = new Vector3();
 const corner = new Vector3();
 const CORNERS = [
@@ -272,8 +274,23 @@ export function HoloMap() {
       r.worldToLocal(p.position);
       p.position.y += PANEL.h / 2 + 0.012;
     } else p.position.set(0, -0.05, -0.62);
+    // Fitted to the view (a tall, narrow one most of all): the panel's full size on screen, off the eye's distance to it, and
+    // shrunk to fit, the land and markers with it; never bigger than designed. (It was only the land that shrank, by
+    // aspect, so the panel itself ran past a phone's edges.)
+    const cam = state.camera as PerspectiveCamera;
+    view.copy(p.position);
+    r.localToWorld(view).applyMatrix4(cam.matrixWorldInverse);
+    const reach = Math.max(0.05, -view.z) * Math.tan((cam.fov * Math.PI) / 360);
+    const rigScale = r.scale.x;
+    const fit = Math.min(1, (2 * FIT.across * reach * cam.aspect) / (PANEL.w * rigScale), (2 * FIT.up * reach) / (PANEL.h * rigScale));
+    p.position.y += (PANEL.h * (fit - 1)) / 2;
+    // (And in from the edges: the camera's frustum is slid sideways (filmOffset, components/three/journey-camera.tsx), which on a tall view leaves the middle off to the left; so the panel is moved over to the screen's.)
+    const half = (PANEL.w * rigScale * fit) / 2 / (reach * cam.aspect);
+    const centre = view.x / (reach * cam.aspect) - cam.projectionMatrix.elements[8];
+    const room = Math.max(0, 1 - FIT.edge - half);
+    p.position.x += ((Math.min(room, Math.max(-room, centre)) - centre) * reach * cam.aspect) / rigScale;
     p.rotation.set(-0.08, 0, 0);
-    p.scale.set(Math.max(0.02, smoothstep(0, 0.3, open)), Math.max(0.012, smoothstep(0.22, 0.75, open)), 1);
+    p.scale.set(Math.max(0.02, smoothstep(0, 0.3, open)) * fit, Math.max(0.012, smoothstep(0.22, 0.75, open)) * fit, 1);
     // Where it is on the screen, a little over, for the land standing proud of it: kept in finer pixels than the world.
     Object.assign(keep, { x0: 1, y0: 1, x1: 0, y1: 0 });
     if (p.visible) {
@@ -292,15 +309,18 @@ export function HoloMap() {
     const land01 = smoothstep(0.55, 1, open);
     g.visible = land01 > 0.001;
     g.position.copy(p.position);
-    g.position.y -= 0.012;
+    g.position.y -= 0.012 * fit;
     g.position.z += 0.05;
-    g.position.x -= 0.02;
+    g.position.x -= 0.02 * fit;
     const slot = Math.floor(t * 7);
     const glitch = Math.sin(slot * 91.7) * 43758.5453;
     if (glitch - Math.floor(glitch) > 0.9) g.position.x += ((glitch * 7.3) % 1) * 0.006;
     g.rotation.set(LAND.tilt, Math.sin(t * 0.3) * 0.2 + state.pointer.x * 0.16, 0);
-    // (Smaller on a tall screen, so its far end's on it.)
-    g.scale.setScalar((0.6 + 0.4 * land01) * Math.max(0.5, Math.min(1, (state.camera as PerspectiveCamera).aspect / 0.9)));
+    g.scale.setScalar((0.6 + 0.4 * land01) * fit);
+    // (Its markers keep to the land's scale: their sizes are the eye's.)
+    parts.here.uniforms.uSize.value.set(0.017 * fit, 0.017 * fit);
+    parts.ahead.uniforms.uSize.value.set(0.031 * fit, 0.0135 * fit);
+    for (const m of parts.passed) m.uniforms.uSize.value.set(0.0085 * fit, 0.0085 * fit);
 
     // Its markers, on the land.
     for (const [i, mesh] of passed.current.entries()) if (mesh) mesh.visible = i < here;
@@ -335,7 +355,17 @@ export function HoloMap() {
         y0 = Math.min(y0, y);
         y1 = Math.max(y1, y);
       }
-      Object.assign(target, { x: x0, y: y0, w: x1 - x0, h: y1 - y0 });
+      // (A finger's width at least, and kept on the screen.)
+      const w = Math.max(FIT.button, x1 - x0);
+      const h = Math.max(FIT.button, y1 - y0);
+      const cx = (x0 + x1) / 2;
+      const cy = (y0 + y1) / 2;
+      Object.assign(target, {
+        x: Math.min(Math.max(0, cx - w / 2), Math.max(0, state.size.width - w)),
+        y: Math.min(Math.max(0, cy - h / 2), Math.max(0, state.size.height - h)),
+        w,
+        h,
+      });
     };
     onScreen(ride.mapBack, arrived && open > 0.95, passed.current[0], 0.02, 0.02);
     onScreen(ride.mapOn, onward && open > 0.95, am, 0.035, 0.019);

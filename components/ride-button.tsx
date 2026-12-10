@@ -109,18 +109,22 @@ export function RideButton() {
         const pad = Math.max(22, r * 1.2);
         // From the landing, the whole bike (and at least a finger's width round the button); on it, just the button.
         const { x0, y0, x1, y1 } = ride.mounted ? { x0: x, y0: y, x1: x, y1: y } : ride.bike;
-        const left = Math.min(x0, x - pad);
-        const top = Math.min(y0, y - pad);
+        const left = Math.max(0, Math.min(x0, x - pad));
+        const top = Math.max(0, Math.min(y0, y - pad));
         el.style.transform = `translate(${left}px, ${top}px)`;
-        el.style.width = `${Math.max(x1, x + pad) - left}px`;
-        el.style.height = `${Math.max(y1, y + pad) - top}px`;
+        el.style.width = `${Math.max(0, Math.min(Math.max(x1, x + pad), innerWidth) - left)}px`;
+        el.style.height = `${Math.max(0, Math.min(Math.max(y1, y + pad), innerHeight) - top)}px`;
         el.style.visibility = shown && !offTheBike() ? 'visible' : 'hidden';
         const boost = boostButton.current;
         if (boost) {
           const b = ride.boostScreen;
           const hit = Math.max(24, b.r * 1.25);
-          boost.style.transform = `translate(${b.x - hit}px, ${b.y - hit}px)`;
-          boost.style.width = boost.style.height = `${hit * 2}px`;
+          // (Where the view's cut off the pod, as the bike noses over a rise, only what's on the screen can be pressed.)
+          const bx = Math.max(0, b.x - hit);
+          const by = Math.max(0, b.y - hit);
+          boost.style.transform = `translate(${bx}px, ${by}px)`;
+          boost.style.width = `${Math.max(0, Math.min(b.x + hit, innerWidth) - bx)}px`;
+          boost.style.height = `${Math.max(0, Math.min(b.y + hit, innerHeight) - by)}px`;
           boost.style.visibility = b.shown && !offTheBike() ? 'visible' : 'hidden';
         }
         for (const [b, r] of [
