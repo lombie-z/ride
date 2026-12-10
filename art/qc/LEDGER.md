@@ -6,21 +6,21 @@ States: open, fixed (commit), raised (the user's call: it changes feel or diffic
 
 ## Stage two: input (code review, not yet reproduced)
 
-- open: Space's keyup is dropped unless the mode is `metal` (components/three/boss-fight.tsx key handler), so the taser fires by itself next round. Same for a right-click or ctrl-click (`e.button` ignored), and nothing clears `pointer.down`/`space` on blur, visibilitychange, `begin()`.
-- open: Space in `tow` reaches the ride's own boost button; its keyup can then be swallowed by `metal`. And `pressRhythm()` in `startFire` returns silently when `ride.drive.pump > 0.25`: fire mode with nothing on screen.
-- open: an arrow key held as the memory game opens sticks (keyup lost while `memory.open`).
-- open: multi-touch: any pointerup releases the arc; x/y jump between fingers. `begin()` forces `live: true, touch: false` on a phone.
+- fixed (stuck-input commit; art/qc/input.py fails 6 checks on boss-v1, none now): Space's keyup is dropped unless the mode is `metal` (components/three/boss-fight.tsx key handler), so the taser fires by itself next round. Same for a right-click or ctrl-click (`e.button` ignored), and nothing clears `pointer.down`/`space` on blur, visibilitychange, `begin()`.
+- fixed (same): Space in `tow` reaches the ride's own boost button; its keyup can then be swallowed by `metal`. And `pressRhythm()` in `startFire` returns silently when `ride.drive.pump > 0.25`: fire mode with nothing on screen.
+- fixed (same): an arrow key held as the memory game opens sticks (keyup lost while `memory.open`).
+- fixed (same): multi-touch: any pointerup releases the arc; x/y jump between fingers. `begin()` forces `live: true, touch: false` on a phone.
 
 ## Stage two: play
 
-- open: beads are "taken" at the view's middle while he's off screen (`metal.at.on` false): shield credit with nothing there.
-- open: a zero-sized window makes NaN beads and a round that never ends.
-- open: a restart leaks `apartFor` and `towTrim`: he teleports on the first frame after losing at the altar.
-- open: `dashBack` can put him inside the wreck (L2.out within 34 m).
+- fixed (same, not yet seen on screen): beads are "taken" at the view's middle while he's off screen (`metal.at.on` false): shield credit with nothing there.
+- fixed (same, by guard; not reproduced): a zero-sized window makes NaN beads and a round that never ends.
+- fixed (same; not reproduced): a restart leaks `apartFor` and `towTrim`: he teleports on the first frame after losing at the altar.
+- fixed (same; not reproduced): `dashBack` can put him inside the wreck (L2.out within 34 m).
 
 ## Stage two: look (from my own sheets, 2026-11-06)
 
-- open: "BREAK THE SHIELD"/"SHIELD OFF" sits under the first circle; "THE RIDER" shows twice at the start; the TASER label crowds the say line.
+- fixed (4fc4770, 4c52bfe): "BREAK THE SHIELD"/"SHIELD OFF" sits under the first circle; "THE RIDER" shows twice at the start; the TASER label crowds the say line. Stage two has no lines of text now: a ghost pointer and a heat ring at the sight (the user's note, 2026-12-10).
 - raised: the beads and the glass's edge are chrome city's warm sunset; the shield and arena are cold.
 - open: the copy's green trail crosses the view on a phone.
 - open: the hands vanish in one frame as the rider steps off (ending).
@@ -54,7 +54,7 @@ States: open, fixed (commit), raised (the user's call: it changes feel or diffic
 - open, SURE: stage one's fire circles spawn at the view's top over the boss's name, HULL and "IN RANGE" (1:07, 1:10, 1:22, 2:20, 3:05). Stage two's 111 sits on "BREAK THE SHIELD", TASER and HULL (3:44).
 - open, SURE: the distance tag ("054M L3") collides with "FOLLOW IT AGAIN" / "YOU STEER" (1:03, 1:40, 2:59).
 - open, SURE: stage two's start: "THE FIRST RIDER" over an empty bar with "THE RIDER" under HULL, then both "THE RIDER".
-- open, SURE: stage two: he's a ~25 px speck, dark on a dark road.
+- fixed (4c52bfe): stage two: he's a ~25 px speck, dark on a dark road. Now 8 m under a 56 degree view, pale.
 - open, SURE: the fork panels: the lock's bracket and "AFTER HIM" land on the panels and each other (2:27).
 - open, LIKELY: a lone orange bracket on empty road at 3:12 with the tag at the far edge.
 - to check: the cue band's scramble holds unreadable for a second or more ("TAS+=", "/##/"); a stray green line left at 1:52.
@@ -79,3 +79,9 @@ States: open, fixed (commit), raised (the user's call: it changes feel or diffic
 - open, LIKELY: the tutorial's lines are small and brief; the heat bar is easy to miss; two hints share one line.
 - raised: the beads read as cream pearls; cream corners at the view's edges look like a stray border.
 - to check: stage three has no HUD but four unlabelled pips.
+
+## Since (2026-12-10)
+
+- open, twice: the phone-profile run's browser closed mid-run (2:50 into one, 4:53 into the other), "PAGE CLOSED, BROWSER DISCONNECTED", no crash event. Desktop has never done it. Not yet looked into.
+- to do (the user, 2026-12-10): the ghost pointer in place of the text prompts in the other interactive parts: the lock-on's "HOLD THE POINTER IN THE BRACKETS", the fork's "MOVE LEFT OR RIGHT TO CHOOSE", the circles' CLICK/TAP, the slingshot, the armoury's TAKE, the goal lines.
+- to check: 404s on load (two; URLs not yet logged in a full run).

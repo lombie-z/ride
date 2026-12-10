@@ -420,11 +420,14 @@ function dashToAltar() {
 
 function dashBack() {
   const me = boss.me;
-  const here = me && arcOf(me.arc);
+  const mine = me && arcOf(me.arc);
   // (Not on to a ramp: once the rider's off it.)
-  if (here?.kind !== 'lane' && fight.foe === 'flee') return;
+  if (mine?.kind !== 'lane' && fight.foe === 'flee') return;
   apartFor = 0;
-  const lane = here?.kind === 'lane' ? otherLane(here.id) : `L${me?.level || 2}.in`;
+  // Straight ahead of the rider, on its lane; unless the wreck's on that one, coming up.
+  let lane = mine?.kind === 'lane' ? mine.id : `L${me?.level || 2}.in`;
+  const w = ring.data.wreck;
+  if (lane === w.arc && mod(w.theta - (me?.theta ?? 0), TAU) * arcOf(lane).r < 190) lane = w.stop_arc;
   const to = arcOf(lane);
   const f = boss.foe;
   Object.assign(f, { arc: lane, s: ((me?.theta ?? 0) + 34 / to.r) * to.r, speed: ride.drive.speed });
@@ -814,6 +817,8 @@ function startFire() {
   fight.landed = 0;
   setMode('fire');
   const two = fight.stage === 'two';
+  // (A run won't start over a boost still going: there's none wanted here.)
+  ride.drive.pump = Math.min(ride.drive.pump, 0.2);
   rhythm.look = two ? SILVER_BRAND : BRAND;
   rhythm.run = two ? { ...TRIAD, at: roundHim } : null;
   rhythm.fire = {
@@ -1025,6 +1030,13 @@ export function fightKey(key: string, down: boolean) {
     }
   }
 }
+/** Lets go of everything held: the window's lost the keys or the pointer, or a stage is starting. */
+export function fightRelease() {
+  fight.pointer.down = fight.pointer.space = false;
+  keys.x = keys.y = keys.vx = keys.vy = 0;
+}
+const coarse = () => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+
 export function fightPointer(x: number, y: number, kind: string, down: boolean | null) {
   const p = fight.pointer;
   p.x = x;
@@ -1215,8 +1227,12 @@ function begin(stage: StageId, why: 'start' | 'advance' | 'restart') {
   fireIn = 1.5;
   traceRetry = 0;
   // (The pointer's already somewhere, from the ride so far.)
+  fightRelease();
+  apartFor = 0;
+  towTrim.look = towTrim.pitch = 0;
   if (ride.pointer && !fight.pointer.keys) {
-    Object.assign(fight.pointer, ride.pointer, { live: true, touch: false });
+    // (A finger's only there while it's down.)
+    Object.assign(fight.pointer, ride.pointer, { live: !coarse(), touch: coarse() });
     trace.px = ride.pointer.x;
     trace.py = ride.pointer.y;
   }

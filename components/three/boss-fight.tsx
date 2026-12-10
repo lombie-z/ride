@@ -7,7 +7,7 @@ import { drawHud } from '@/components/boss-hud';
 import { drawShield } from '@/components/boss-metal';
 import { PIXEL } from '@/components/trace-looks/shared';
 import { boss } from '@/lib/boss';
-import { type FightEvent, fight, fightKey, fightPointer } from '@/lib/boss-fight';
+import { type FightEvent, fight, fightKey, fightPointer, fightRelease } from '@/lib/boss-fight';
 import { bossHands } from '@/lib/boss-hands';
 import { metal } from '@/lib/boss-metal';
 import { memory } from '@/lib/memory';
@@ -93,20 +93,46 @@ export function BossFight() {
 
   // Keys and pointer.
   useEffect(() => {
+    // One finger's the pointer: a second one down, or lifted, isn't it.
+    let finger: number | null = null;
+    const mine = (e: PointerEvent) => e.pointerType !== 'touch' || finger === null || e.pointerId === finger;
     const move = (e: PointerEvent) => {
-      if (fight.stage) fightPointer(e.clientX, e.clientY, e.pointerType, null);
+      if (fight.stage && mine(e)) fightPointer(e.clientX, e.clientY, e.pointerType, null);
     };
     const down = (e: PointerEvent) => {
-      if (fight.stage) fightPointer(e.clientX, e.clientY, e.pointerType, true);
+      // (Only the main button holds: a right click's release goes to its menu, and would never be heard.)
+      if (!fight.stage || !mine(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (e.pointerType === 'touch') finger = e.pointerId;
+      fightPointer(e.clientX, e.clientY, e.pointerType, true);
     };
     const up = (e: PointerEvent) => {
+      if (!mine(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if (e.pointerType === 'touch') finger = null;
       if (fight.stage) fightPointer(e.clientX, e.clientY, e.pointerType, false);
+    };
+    const away = () => {
+      finger = null;
+      fightRelease();
+    };
+    const hidden = () => {
+      if (document.hidden) away();
     };
     const KEYS = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
     const key = (e: KeyboardEvent) => {
-      // (The tiles have them, when they're up. Space's the taser's, while there's metal.)
-      if (!fight.stage || memory.open || !(KEYS.includes(e.key) || (e.key === ' ' && fight.mode === 'metal'))) return;
-      fightKey(e.key, e.type === 'keydown');
+      const arrow = KEYS.includes(e.key);
+      const space = e.key === ' ';
+      if (!fight.stage || !(arrow || space)) return;
+      // A release is always heard, whatever's come up since the press: or the key's stuck down.
+      if (e.type === 'keyup') {
+        fightKey(e.key, false);
+        return;
+      }
+      // (The tiles have the keys, when they're up.)
+      if (memory.open) return;
+      // Stage two: Space is the taser's while the metal's coming, and nothing's while he's towed (not the zone's own boost). The shots have it as the circles do.
+      const towed = fight.stage === 'two' && (fight.mode === 'tow' || fight.mode === 'metal' || fight.mode === 'intro');
+      if (space && !towed) return;
+      if (arrow || fight.mode === 'metal') fightKey(e.key, true);
       e.preventDefault();
       e.stopImmediatePropagation();
     };
@@ -116,7 +142,11 @@ export function BossFight() {
     window.addEventListener('pointercancel', up, { capture: true, passive: true });
     window.addEventListener('keydown', key, { capture: true });
     window.addEventListener('keyup', key, { capture: true });
+    window.addEventListener('blur', away);
+    document.addEventListener('visibilitychange', hidden);
     return () => {
+      window.removeEventListener('blur', away);
+      document.removeEventListener('visibilitychange', hidden);
       window.removeEventListener('pointermove', move, { capture: true });
       window.removeEventListener('pointerdown', down, { capture: true });
       window.removeEventListener('pointerup', up, { capture: true });

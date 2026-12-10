@@ -141,9 +141,10 @@ function updateArc(dt: number, unit: number, px: number, py: number, held: boole
   const reach = touch ? ARC.reachTouch : ARC.reach;
   let first: Bead | null = null;
   let best = reach;
+  const inView = (b: Bead) => b.x > -1 && b.x < metal.W + 1 && b.y > -1 && b.y < metal.H + 1;
   for (const b of metal.beads) {
     const d = Math.hypot(b.x - px, b.y - py) - b.r;
-    if (d < best) {
+    if (d < best && inView(b)) {
       best = d;
       first = b;
     }
@@ -164,7 +165,7 @@ function updateArc(dt: number, unit: number, px: number, py: number, held: boole
   for (let i = 0; i < lit.length && lit.length < ARC.links; i++) {
     const c = lit[i];
     for (const o of metal.beads) {
-      if (lit.length >= ARC.links || lit.includes(o) || Math.hypot(o.x - c.x, o.y - c.y) > ARC.jump) continue;
+      if (lit.length >= ARC.links || lit.includes(o) || !inView(o) || Math.hypot(o.x - c.x, o.y - c.y) > ARC.jump) continue;
       lit.push(o);
       metal.arcs.push(c.x, c.y, o.x, o.y);
     }
@@ -185,6 +186,8 @@ function updateArc(dt: number, unit: number, px: number, py: number, held: boole
 
 /** Each frame of stage two. Pointer in CSS px. */
 export function updateMetal(dt: number, w: number, h: number, pointer: { x: number; y: number; held: boolean; touch: boolean }) {
+  // (A window of no size, minimised or mid-turn: nothing can be placed in it.)
+  if (!(w > 0 && h > 0)) return;
   const unit = metalUnit(w, h);
   metal.W = w / unit;
   metal.H = h / unit;
@@ -236,12 +239,14 @@ export function updateMetal(dt: number, w: number, h: number, pointer: { x: numb
     }
     // (Taken as it touches him, however big he is on the view.)
     const reach = Math.max(BEAD.takenAt, metal.at.on ? ((metal.at.bottom - metal.at.top) / unit) * 0.45 : 0);
+    // (Out of sight, he isn't drawing it: it waits on the glass till he's back.)
+    const seen = metal.at.on;
     for (const b of [...metal.beads]) {
-      b.free -= dt;
+      if (seen) b.free -= dt;
       const tx = cx - b.x;
       const ty = cy - b.y;
       const d = Math.hypot(tx, ty) || 1;
-      const pull = b.free > 0 ? 5 : (22 + 70 * Math.max(0, 1 - d / 60) + 4 * metal.t) * row.pull;
+      const pull = b.free > 0 || !seen ? 5 : (22 + 70 * Math.max(0, 1 - d / 60) + 4 * metal.t) * row.pull;
       b.vx += (tx / d) * pull * dt + Math.sin(metal.t * 2 + b.w) * 14 * dt;
       b.vy += (ty / d) * pull * dt + Math.cos(metal.t * 1.7 + b.w) * 14 * dt;
       const drag = Math.exp(-dt * 1.5);
@@ -249,7 +254,7 @@ export function updateMetal(dt: number, w: number, h: number, pointer: { x: numb
       b.vy *= drag;
       b.x += b.vx * dt;
       b.y += b.vy * dt;
-      if (d < reach && b.free <= 0) {
+      if (seen && d < reach && b.free <= 0) {
         metal.landed += area(b);
         metal.arrived++;
         burst(b.x, b.y, 3, 18, false);
