@@ -112,3 +112,7 @@ States: open, fixed (commit), raised (the user's call: it changes feel or diffic
 - to check: the core's entry is a 6 s still then a one-frame cut, with a 4.7 s hitch (may be the start link's own jump); core-b 68 to 100 s nearly black, camera on the floor at 72 to 78 s; the ghost boost shows no floor for 25 s; desert 7.3 s hitch at s 6453; 30 s waits at the core's doors while the memory game runs.
 - raised: the surge's flares fill the view to flat colour (green 90 to 102 s, chrome 20 to 48 s); chrome 52 to 60 s and desert 64 to 94 s with nothing changing.
 - best, leave alone: the green city's landing and the fall through the clouds; the hive's heart and eyes; the core's lab corridor.
+
+## After playtest 3 (2026-12-10)
+
+- fixed (ce2825a, merged): "the underground lab orb waiting area had no floor for a section": a hole 28 m long and 11 m wide in the bridge right at the bike's spot on the plaza (the road's deck can't run past the road's end; the chamber's floor grid started 30 m on). One floor grid added in art/core/chamber.py, city5.glb rebuilt (+236 bytes). Proved by a downward raycast sweep before and after. Not ridden again through the stair and tunnel; two hairline cracks in the hall's floor (u 8744, u 10870) left.
