@@ -294,6 +294,7 @@ export async function loadReliquary(gl: WebGLRenderer, camera: Camera, world: Sc
 
 export type Copy = { root: Group; head: Object3D | null; front: Object3D | null; rear: Object3D | null; dispose: () => void };
 
+const COPY_PALE = new Color('#c4cfe2');
 const BIKE_GLOW: Record<string, number> = { Vein: 2.2, Led: 7, Tail: 5, Fluid: 2.2, Tube: 1.3 };
 
 /** The perfect copy: bike5.glb, its dash and button off, rider_copy on its seat, as clean as they come. */
@@ -332,8 +333,15 @@ export async function loadCopy(gl: WebGLRenderer, camera: Camera, world: Scene):
       m.emissiveIntensity = Math.max(m.emissiveIntensity, 10);
       m.toneMapped = false;
     }
-    m.envMapIntensity = 1.3;
     m.roughness = Math.min(m.roughness, 0.5);
+    // Your bike, but pale and too clean (art/reference/concept-boss-stage2.webp): its paint toward silver, the hall in it, and never quite dark, so he reads from behind at speed.
+    const lit = kind in BIKE_GLOW || kind === 'Glass' || kind === 'Smoke' || m.name.includes('Visor');
+    m.envMapIntensity = lit ? 1.3 : 2.4;
+    if (lit) return;
+    m.color.lerp(COPY_PALE, 0.55);
+    m.metalness = Math.max(m.metalness, 0.8);
+    m.emissive.copy(COPY_PALE);
+    m.emissiveIntensity = 0.1;
   });
   for (const n of ['Bike5Button', 'Bike5ButtonGlyph', 'Bike5Dash']) {
     const o = top.getObjectByName(n);

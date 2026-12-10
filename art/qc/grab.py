@@ -20,6 +20,7 @@ ap.add_argument('--port', type=int, default=3004)
 ap.add_argument('--cols', type=int, default=3)
 ap.add_argument('--scale', type=float, default=.5)
 ap.add_argument('--timeout', type=float, default=90)
+ap.add_argument('--setup', default='', help='JS run once the dev handles are up, e.g. to skip a tutorial')
 A = ap.parse_args()
 OUT = os.path.join(HERE, 'out', A.name)
 os.makedirs(OUT, exist_ok=True)
@@ -35,6 +36,9 @@ with sync_playwright() as p:
     pg.add_init_script("document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = 'nextjs-portal { display: none !important; }'; document.head.append(s); })")
     pg.goto(f'http://localhost:{A.port}/' + A.start, wait_until='domcontentloaded', timeout=120000)
     if not A.touch: pg.mouse.move(A.w * .5, A.h * .8)
+    if A.setup:
+        pg.wait_for_function('() => window.__fight && window.__ride && window.__ride.rhythm', timeout=A.timeout * 1000)
+        pg.evaluate('() => { ' + A.setup + ' }')
     pg.wait_for_function(f'() => {{ try {{ return !!({A.until}); }} catch (e) {{ return false; }} }}', timeout=A.timeout * 1000)
     cdp = ctx.new_cdp_session(pg) if A.touch else None
     shots = []

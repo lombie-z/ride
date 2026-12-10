@@ -99,14 +99,17 @@ export const SIGILS: { points: [number, number][]; closed: boolean }[] = [
   },
 ];
 
-/** Stage two's three: a triangle round him. */
-export const TRIAD: { points: [number, number][]; closed: boolean } = {
+/** A run that isn't a sigil: its points in order, whether they close, and (`at`) what on the view they stand round, in CSS px, null while it's out of sight: then they're where a sigil would be. */
+export type Run = { points: [number, number][]; closed: boolean; at?: () => { x: number; y: number; r: number } | null };
+
+/** Stage two's three: over him in an arc, left to right, on the shield they're breaking. */
+export const TRIAD: Run = {
   points: [
-    [0, -0.3],
-    [0.8, 0.5],
-    [-0.8, 0.5],
+    [-0.94, -0.34],
+    [0, -1],
+    [0.94, -0.34],
   ],
-  closed: true,
+  closed: false,
 };
 
 export const rhythm = {
@@ -134,7 +137,7 @@ export const rhythm = {
   /** The boss's fire (lib/boss-fight.ts): hears how each landed, and the run's end instead of its boost. */
   fire: null as { land: (kind: Burst['kind']) => void; done: (hits: number) => void } | null,
   /** A shorter run of the boss's own (stage two's three): its points in order and whether they close, in place of a sigil. */
-  run: null as { points: [number, number][]; closed: boolean } | null,
+  run: null as Run | null,
   /** Which of components/rhythm-looks is forced, over `?rhythm=` (null: that): the fire's brand. */
   look: null as number | null,
   bursts: [] as Burst[],

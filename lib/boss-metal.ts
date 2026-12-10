@@ -234,6 +234,8 @@ export function updateMetal(dt: number, w: number, h: number, pointer: { x: numb
         w: Math.random() * 6.28,
       });
     }
+    // (Taken as it touches him, however big he is on the view.)
+    const reach = Math.max(BEAD.takenAt, metal.at.on ? ((metal.at.bottom - metal.at.top) / unit) * 0.45 : 0);
     for (const b of [...metal.beads]) {
       b.free -= dt;
       const tx = cx - b.x;
@@ -247,7 +249,7 @@ export function updateMetal(dt: number, w: number, h: number, pointer: { x: numb
       b.vy *= drag;
       b.x += b.vx * dt;
       b.y += b.vy * dt;
-      if (d < BEAD.takenAt && b.free <= 0) {
+      if (d < reach && b.free <= 0) {
         metal.landed += area(b);
         metal.arrived++;
         burst(b.x, b.y, 3, 18, false);

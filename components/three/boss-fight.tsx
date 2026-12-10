@@ -539,12 +539,13 @@ function drawCopy(s: S, copy: Copy, fx: Fx, dt: number) {
     s.trailN = count;
   }
   // (Held just behind him, a long trail would run under the eye and fill the road.)
-  const trail = Math.min(s.trailN, fight.gap < 40 ? 7 : TRAIL);
+  const near = fight.gap < 40;
+  const trail = Math.min(s.trailN, near ? 5 : TRAIL);
   if (trail > 1)
     fx.lines.line(
       s.trail,
       trail,
-      (t) => 0.3 * (1 - t),
+      (t) => (near ? 0.14 : 0.3) * (1 - t),
       0.25,
       1,
       0.42,

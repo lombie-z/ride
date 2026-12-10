@@ -17,13 +17,26 @@ import { ride } from '@/lib/ride';
 // The lettering's blackletter, on a finer canvas over the rest: at a quarter of the resolution it would turn to mush.
 const blackletter = UnifrakturCook({ subsets: ['latin'], weight: '700' });
 const LABEL_FOR = 1.6;
+/** How far down the view the boss's bars come (CSS px): circles stood round him keep below them. */
+const BARS = 66;
 
 /** A point of this run's sigil on the screen: over the upper middle, clear of the bike (as shares of the view). */
 function point(i: number, w: number, h: number) {
   const R = Math.min(w * 0.3, h * 0.25);
   const [ux, uy] = (rhythm.run ?? SIGILS[rhythm.sigil]).points[i];
   const edge = w / 2 - Math.min(w, h) * 0.11;
-  return { x: (w / 2 + Math.max(-edge, Math.min(edge, ux * R * 1.25))) / w, y: (h * 0.33 + uy * R) / h };
+  // Round something on the view (the boss's shield): kept on it, clear of the bars above and the bike below.
+  const round = rhythm.run?.at?.();
+  if (round) {
+    const size = Math.min(w, h) * 0.1;
+    const x = Math.max(size, Math.min(w - size, (round.x + ux * round.r) / PIXEL));
+    const y = Math.max(size + BARS / PIXEL, Math.min(h * 0.76, (round.y + uy * round.r) / PIXEL));
+    return { x: x / w, y: y / h };
+  }
+  // (On the boss's road its bars are along the top: the sigil's a little smaller there, and kept under them.)
+  const k = rhythm.fire ? 0.86 : 1;
+  const mid = rhythm.fire ? Math.max(h * 0.33, BARS / PIXEL + Math.min(w, h) * 0.1 + R * k) : h * 0.33;
+  return { x: (w / 2 + Math.max(-edge, Math.min(edge, ux * R * k * 1.25))) / w, y: (mid + uy * R * k) / h };
 }
 
 type Eye = { corner: number; x: number; y: number; size: number; tilt: number; delay: number; seed: number };

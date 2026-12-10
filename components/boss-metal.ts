@@ -1,3 +1,4 @@
+import { dotRing, drawGhostPointer, drawGhostPress } from '@/components/ghost-pointer';
 import { bead, layStamps, type Stamp, SUNSET } from '@/components/trace-looks/mercury';
 import { PIXEL } from '@/components/trace-looks/shared';
 import { fight } from '@/lib/boss-fight';
@@ -15,38 +16,8 @@ const RED = '#ff3a2a';
 
 type G = CanvasRenderingContext2D;
 
-/** The ghost's arrow, its tip top left: X its keyline, O its body. */
-const ARROW = [
-  'X..........',
-  'XX.........',
-  'XOX........',
-  'XOOX.......',
-  'XOOOX......',
-  'XOOOOX.....',
-  'XOOOOOX....',
-  'XOOOOOOX...',
-  'XOOOOOOOX..',
-  'XOOOOOOOOX.',
-  'XOOOOOXXXXX',
-  'XOOXOOX....',
-  'XOX.XOOX...',
-  'XX..XOOX...',
-  'X....XOOX..',
-  '.....XOOX..',
-  '......XX...',
-];
 /** The ghost's turn (s): there by, pressed by, held till, gone by; then a pause, and again. */
 const GHOST = { there: 0.8, down: 0.95, hold: 2.1, gone: 2.4, every: 2.9 };
-
-/** A ring of hard dots round (cx, cy), the first `share` of it from the top, clockwise. */
-function ring(g: G, cx: number, cy: number, r: number, share: number, ink: string, thick = 1) {
-  const n = Math.max(8, Math.ceil(r * 6.3));
-  g.fillStyle = ink;
-  for (let i = 0; i < n * Math.min(1, share); i++) {
-    const a = -Math.PI / 2 + (i / n) * Math.PI * 2;
-    g.fillRect(Math.round(cx + Math.cos(a) * r), Math.round(cy + Math.sin(a) * r), thick, thick);
-  }
-}
 
 /** A jagged line of hard dots, afresh every frame. */
 function jagged(g: G, x0: number, y0: number, x1: number, y1: number, thick: number, wander: number) {
@@ -87,8 +58,8 @@ function drawGhost(g: G, w: number, h: number, scale: number, t: number) {
   const k = Math.min(1, at / GHOST.there);
   const e = k * k * (3 - 2 * k);
   const down = at >= GHOST.down && at < GHOST.hold;
-  const cx = Math.round(fromX + (x - fromX) * e) + (down ? 1 : 0);
-  const cy = Math.round(fromY + (y - fromY) * e) + (down ? 1 : 0);
+  const cx = fromX + (x - fromX) * e;
+  const cy = fromY + (y - fromY) * e;
   const fade = at < 0.2 ? at / 0.2 : at > GHOST.hold ? Math.max(0, 1 - (at - GHOST.hold) / (GHOST.gone - GHOST.hold)) : 1;
   if (down) {
     // What holding does: the arc from the taser, faint, and how long it's been held, round the bead.
@@ -97,39 +68,13 @@ function drawGhost(g: G, w: number, h: number, scale: number, t: number) {
     jagged(g, metal.hand.x / PIXEL, metal.hand.y / PIXEL, x, y, 1, 4);
     for (const o of metal.beads.slice(1, 4)) jagged(g, x, y, o.x * scale, o.y * scale, 1, 3);
     g.globalAlpha = 0.9;
-    ring(g, x, y, r + 4, (at - GHOST.down) / (GHOST.hold - GHOST.down), '#ffffff');
+    dotRing(g, x, y, r + 4, (at - GHOST.down) / (GHOST.hold - GHOST.down), '#ffffff');
+    g.globalAlpha = 1;
   }
-  // The press itself: a ripple off its tip.
-  const since = at - GHOST.down;
-  if (since >= 0 && since < 0.22) {
-    g.globalAlpha = 0.8 * (1 - since / 0.22);
-    ring(g, cx, cy, 3 + since * 46, 1, '#ffffff');
-  }
-  g.globalAlpha = 0.85 * fade;
-  if (byFinger()) {
-    // A fingertip: a round of it wider than the bead, closer and fuller pressed.
-    const tip = Math.round(r + (down ? 3 : 6));
-    ring(g, cx, cy, tip + 1, 1, KEY);
-    ring(g, cx, cy, tip, 1, '#ffffff');
-    g.globalAlpha = (down ? 0.5 : 0.2) * fade;
-    g.fillStyle = '#ffffff';
-    g.beginPath();
-    for (let dy = -tip + 1; dy < tip; dy++) {
-      const span = Math.floor(Math.sqrt(tip * tip - dy * dy)) - 1;
-      if (span > 0) g.rect(cx - span, cy + dy, span * 2 + 1, 1);
-    }
-    g.fill();
-  } else {
-    for (let j = 0; j < ARROW.length; j++) {
-      const row = ARROW[j];
-      for (let i = 0; i < row.length; i++) {
-        if (row[i] === '.') continue;
-        g.fillStyle = row[i] === 'X' ? KEY : down ? STEER : '#ffffff';
-        g.fillRect(cx + i, cy + j, 1, 1);
-      }
-    }
-  }
-  g.globalAlpha = 1;
+  drawGhostPress(g, cx, cy, at - GHOST.down);
+  // An arrow on its way; the hand once it's on the bead; pushed in while it holds.
+  const over = Math.hypot(cx - x, cy - y) < r + 2;
+  drawGhostPointer(g, cx, cy, down ? 'down' : over ? 'over' : 'move', 0.9 * fade, byFinger(), STEER);
 }
 
 const stamps: Stamp[] = [];
@@ -190,10 +135,10 @@ export function drawMetal(g: G, w: number, h: number, now: number) {
     }
     if (metal.heat > 0.02 && !metal.teach) {
       const gauge = reach + (finger ? 12 : 7);
-      ring(g, px, py, gauge + 1, 1, KEY, 2);
-      ring(g, px, py, gauge - 1, 1, KEY, 2);
-      ring(g, px, py, gauge, 1, 'rgba(120, 140, 170, 0.5)', 2);
-      ring(g, px, py, gauge, metal.heat, metal.over ? (blink ? RED : '#ffffff') : hot ? AMBER : COLD, 2);
+      dotRing(g, px, py, gauge + 1, 1, KEY, 2);
+      dotRing(g, px, py, gauge - 1, 1, KEY, 2);
+      dotRing(g, px, py, gauge, 1, 'rgba(120, 140, 170, 0.5)', 2);
+      dotRing(g, px, py, gauge, metal.heat, metal.over ? (blink ? RED : '#ffffff') : hot ? AMBER : COLD, 2);
     }
   }
   if (!metal.teach) return;

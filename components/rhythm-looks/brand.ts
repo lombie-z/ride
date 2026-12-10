@@ -11,6 +11,8 @@ const FIRE = ['#0c0604', '#2c0c06', '#701406', '#b82608', '#ee4c0c', '#ff8e14', 
 /** Stage two's shots: the same iron, cold: gunmetal to silver. */
 const SILVER = ['#050608', '#14161a', '#2a2d33', '#464a52', '#6d727c', '#9aa0aa', '#c8ccd4', '#f4f6fa'].map((c) => hex(c));
 let HEAT = FIRE;
+/** How far in the view's edges char, as a share of the fire's: the silver's a three-shot run, and there's a shield to watch. */
+let DEPTH = 1;
 /** Its lettering: the number, as it stamps, as it cools, half taken. */
 const FIRE_INK = { number: '#ffe8c0', stamp: '#fffbe8', cool: '#ffb040', part: '#e8802c' };
 const SILVER_INK = { number: '#e8ecf2', stamp: '#ffffff', cool: '#a8aeb8', part: '#6e737c' };
@@ -135,7 +137,8 @@ function under(g: CanvasRenderingContext2D, f: RhythmFrame) {
   // It flares and races in, on 666, then dies away out of the view.
   const flare = burn > 0 ? burn * burn : 0;
   const reach =
-    ((0.5 + 34 * gloom + 4 * (1 - f.slow)) * u + (burn > 0 ? Math.sin(Math.min(1, (1 - burn) * 2.4) * Math.PI) * 0.34 * h : 0)) * (burn > 0 ? 1 : f.fade) -
+    ((0.5 + 34 * DEPTH * gloom + 4 * (1 - f.slow)) * u + (burn > 0 ? Math.sin(Math.min(1, (1 - burn) * 2.4) * Math.PI) * 0.34 * h : 0)) *
+      (burn > 0 ? 1 : f.fade) -
     (1 - f.fade) * 22 * u;
   if (reach > -8 * u) burnIn(f, reach, flare);
   // Where it's going: the iron's marks, not yet burnt, a scorch in dots.
@@ -422,6 +425,7 @@ function stare(g: CanvasRenderingContext2D, f: RhythmFrame, eyes: Stare[]) {
 const inColours =
   <A extends unknown[], R>(heat: number[], ink: typeof INK, part: (...a: A) => R) =>
   (...a: A) => {
+    DEPTH = heat === SILVER ? 0.45 : 1;
     HEAT = heat;
     INK = ink;
     return part(...a);

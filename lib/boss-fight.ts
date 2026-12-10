@@ -105,7 +105,9 @@ export const STAGES = {
     ramp: 54,
     band: [48, 96],
     fire: [10, 42],
-    hold: 13,
+    hold: 8,
+    /** The view while he's towed: narrower than the ride's, so he's a size worth looking at. */
+    fov: 56,
     breakBy: 70,
     breakTo: 78,
     stay: 0.5,
@@ -365,6 +367,14 @@ function towOn(rampId: string) {
   return chooseRamp(rampId, lastU);
 }
 let lastU = 0;
+
+/** Where stage two's shots stand: on the rim of his shield, or where it would be. */
+function roundHim() {
+  const at = metal.at;
+  if (!at.on) return null;
+  const high = Math.max(44, at.bottom - at.top);
+  return { x: at.x, y: (at.top + at.bottom) / 2, r: high * 0.95 + Math.min(window.innerWidth, window.innerHeight) * 0.05 };
+}
 
 /** The gantry he's making for on L1's inner lane, and how far off it is. */
 function nextGantry(th: number) {
@@ -805,7 +815,7 @@ function startFire() {
   setMode('fire');
   const two = fight.stage === 'two';
   rhythm.look = two ? SILVER_BRAND : BRAND;
-  rhythm.run = two ? TRIAD : null;
+  rhythm.run = two ? { ...TRIAD, at: roundHim } : null;
   rhythm.fire = {
     land(kind) {
       if (kind === 'miss') {
@@ -1287,7 +1297,7 @@ function aimAtTow(dt: number) {
     towTrim.look = towTrim.pitch = 0;
     return;
   }
-  const FOV = 72;
+  const FOV = STAGES.two.fov;
   const w = window.innerWidth;
   const h = window.innerHeight;
   const across = FOV * Math.min(1.6, w / h);
