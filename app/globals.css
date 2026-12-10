@@ -37,3 +37,12 @@ html.lenis body {
   /* biome-ignore lint/complexity/noImportantStyles: Lenis's own stylesheet, so it wins over any scroll-behavior. */
   scroll-behavior: auto !important;
 }
+
+/* A finger held on the view isn't a selection, or a long press on a picture: no blue highlight, no callout (copy, save image), no flash on a tap. */
+html,
+body {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}

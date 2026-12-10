@@ -93,3 +93,4 @@ States: open, fixed (commit), raised (the user's call: it changes feel or diffic
 - fixed: the shots' burnt marks jumped up over the bars when he dashed to the altar (they fell back to a sigil's place). They stay where they were.
 - not a bug: `GL_INVALID_VALUE: glGetProgramiv: Program object expected` x130 on `?boss=three`: the same on boss-v1. To look at, low.
 - not a bug: the 404 at load doesn't come back with the dev badge hidden; to confirm on a production build.
+- not a bug: the phone run that stalled in stage two (armour 1.00 for nine minutes) was the dev server hot-reloading 161 times in the run: the cleanup agent's worktree, with a cloned node_modules, was inside the project folder. Removed. Guards added all the same: a first finger down clears a stale one; a round whose state's gone starts again.
