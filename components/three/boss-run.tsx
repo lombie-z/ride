@@ -67,7 +67,7 @@ const HANG = 2.5;
 /** The bike's nose, ahead of the eye (m): the door's checked there. */
 const REACH = 2.5;
 /** A clip: speed kept, how far the door kicks back up, how quick (s), the red flash. */
-const CLIP = { keep: 0.35, floor: 10, rebound: 3.6, up: 0.12, lockout: 0.6, shake: 0.5 };
+const CLIP = { keep: 0.35, floor: 10, rebound: 3.6, up: 0.12, lockout: 0.6, shake: 0.5, dark: 0.4 };
 /** The squeeze: the view lifts to the door's edge and widens as it comes over (so the edge sweeps close through the top of the frame), a hard shadow crosses the rider as it passes, a clip kicks the view down; `lead`/`after` s round contact. */
 const SQUEEZE = { lead: 0.5, full: 0.14, hold: -0.1, after: 0.55, pitch: 11, fov: 9, kick: 13, shade: 0.9, dark: 0.55 };
 /** The air clearing for a gate: seconds before contact it starts, after it lingers, and how fast it comes and goes (per s). */
@@ -1190,12 +1190,17 @@ function makeHint() {
     opacity: '0',
     background: 'radial-gradient(ellipse at 50% 58%, rgba(255,24,32,0) 22%, rgba(255,24,32,0.5) 68%, rgba(255,12,24,0.88) 100%)',
   });
-  document.body.append(canvas, flash);
+  // (A clip's beat of dark: the hit's read by the kick and the red at the edges, then the light going, not by a white-out.)
+  const dark = document.createElement('div');
+  dark.setAttribute('aria-hidden', 'true');
+  Object.assign(dark.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '15', opacity: '0', background: '#050101' });
+  document.body.append(canvas, flash, dark);
   const g = canvas.getContext('2d') as CanvasRenderingContext2D;
   let drawn = false;
   return {
     update() {
       flash.style.opacity = run.flash > 0.01 ? String(run.flash * run.flash) : '0';
+      dark.style.opacity = run.flash > 0.01 ? String(CLIP.dark * run.flash ** 1.5) : '0';
       const k = TEACH.pixel;
       const w = Math.ceil(window.innerWidth / k);
       const h = Math.ceil(window.innerHeight / k);
@@ -1223,6 +1228,7 @@ function makeHint() {
     remove() {
       canvas.remove();
       flash.remove();
+      dark.remove();
     },
   };
 }
@@ -1267,6 +1273,9 @@ function runEnvMap(gl: WebGLRenderer) {
   return runEnvironment;
 }
 
+/** Where the gates' mist fades out by distance from the eye (m): clear of it by `near`, all of it by `far`. */
+const MIST_FADE = { near: 6, far: 26 };
+
 /** How much of each of its lit materials' own light, against the site's grade (which is darker than its bakes' stills); the wet ones reflect more. */
 const LIFT: [RegExp, number, number][] = [
   [/SpiralDeckWet/, 1.7, 1.1],
@@ -1295,6 +1304,17 @@ function dressRun(gl: WebGLRenderer) {
       if (lift) {
         m.emissiveIntensity *= lift[1];
         m.envMapIntensity = lift[2] || m.envMapIntensity;
+      }
+      // The gates' cold mist is a bright (2x white) curtain: it filled the whole view, a milky blue-white wash, when a clip threw the camera into it. It thins out by the metre, so it's a glow over there and nothing at the eye.
+      if (/GateGlowMist/.test(m.name)) {
+        m.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <dithering_fragment>',
+            `#include <dithering_fragment>\n  gl_FragColor.a *= smoothstep(${MIST_FADE.near.toFixed(1)}, ${MIST_FADE.far.toFixed(1)}, length(vViewPosition));`
+          );
+        };
+        m.customProgramCacheKey = () => 'gate-mist-fade';
+        m.needsUpdate = true;
       }
       if (/AlarmGlowRed|AlarmHotRed|LampGlowRed|LampHotRed/.test(m.name)) {
         m.userData.lampOn = m.emissiveIntensity;

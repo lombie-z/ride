@@ -217,6 +217,21 @@ void main() {
   gl_FragColor = vec4(uColor * q, 1.0);
 }`;
 
+// The door's underside: a hot strip along its leading edge (white core, amber falloff, quantised like the slot), the rest dark metal. Colour's capped, so bloom gives it a rim, not a cloud.
+const UNDER_FRAG = `${BAYER}
+uniform float uGain;
+uniform float uLevels;
+varying vec2 vUv;
+varying float vA;
+void main() {
+  float d = vUv.x * 1.76;
+  float core = 1.0 - smoothstep(0.0, 0.2, d);
+  float amber = exp(-d * 4.5);
+  float q = floor((core * 0.9 + amber * 0.6) * uLevels + bayer(gl_FragCoord.xy)) / uLevels;
+  vec3 col = vec3(0.025, 0.02, 0.018) + core * q * vec3(1.9, 1.75, 1.35) + amber * q * vec3(1.0, 0.45, 0.06);
+  gl_FragColor = vec4(col * uGain, 1.0);
+}`;
+
 function lightMaterial(frag: string, uniforms: Record<string, { value: unknown }>) {
   return new ShaderMaterial({
     uniforms: { uColor: { value: new Color(0) }, uLevels: { value: 4 }, ...uniforms },
@@ -408,7 +423,15 @@ export function makeGateRigs() {
     face.position.set(-0.96, 1.15, 0);
     face.rotation.y = -Math.PI / 2;
     edge.add(face);
-    const underMat = own(new MeshBasicMaterial({ fog: false, toneMapped: false, color: new Color(4, 4, 3.4), side: DoubleSide }));
+    const underMat = own(
+      new ShaderMaterial({
+        uniforms: { uGain: { value: 1 }, uLevels: { value: 4 } },
+        vertexShader: VERT,
+        fragmentShader: UNDER_FRAG,
+        side: DoubleSide,
+        fog: false,
+      })
+    );
     const underGeo = own(new PlaneGeometry(FOOT_X * 2, GAP - 0.3));
     const under = place(new Mesh(underGeo, underMat));
     under.position.set(0, -0.04, 0);
@@ -487,10 +510,12 @@ export function makeGateRigs() {
 
         // The door's edge: it flashes, quicker as it nears the depth that hits; in the gate's own hazard (red, the later ones).
         edgeNow.setRGB(mood.edge[0], mood.edge[1], mood.edge[2]);
-        const ek = closing ? 1.2 + 2.2 * strobe : 0.9;
-        faceMat.color.copy(edgeNow).multiplyScalar(ek);
-        underMat.color.setRGB(2.6, 2.6, 2.2).multiplyScalar(shutNow ? 0.6 : 0.5 + 0.7 * strobe + 0.8 * Math.min(1, danger));
-        rimMat.color.copy(edgeNow).multiplyScalar((closing ? 2.4 * strobe + 0.6 : 0.9) * (0.3 + 0.7 * closeness));
+        const ek = closing ? 0.9 + 1.3 * strobe : 0.8;
+        // (Up to 3.4 for the far read; down to 1 by the time the face fills the view: nothing in the run's dark is to be a bright field.)
+        const dim = 0.3 + 0.7 * ease(2, 18, m);
+        faceMat.color.copy(edgeNow).multiplyScalar(ek * dim);
+        underMat.uniforms.uGain.value = (shutNow ? 0.5 : 0.7 + 0.35 * strobe + 0.3 * Math.min(1, danger)) * (0.35 + 0.65 * ease(1, 7, m));
+        rimMat.color.copy(edgeNow).multiplyScalar((closing ? 2.4 * strobe + 0.6 : 0.9) * (0.3 + 0.7 * closeness) * dim);
       },
       dispose() {
         root.removeFromParent();
