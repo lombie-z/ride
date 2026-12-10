@@ -68,6 +68,28 @@ function stamp(g: G, rows: string[], x: number, y: number, body: string) {
 
 export type GhostPose = 'move' | 'over' | 'down';
 
+/** A turn of it (s): there by, pressed by, held till, gone by; then a pause, and again. HOLD for what's held on, CLICK for what's pressed once. */
+export type GhostTiming = { there: number; down: number; hold: number; gone: number; every: number };
+export const GHOST_HOLD: GhostTiming = { there: 0.8, down: 0.95, hold: 2.1, gone: 2.4, every: 2.9 };
+export const GHOST_CLICK: GhostTiming = { there: 0.7, down: 0.85, hold: 1.1, gone: 1.4, every: 1.9 };
+
+/**
+ * Where the ghost is `t` seconds into showing how: from (fromX, fromY) to (toX, toY), down on it, held, lifted, and round again. Null in the pause between turns.
+ * `near`: how close to the target counts as over it. `since`: seconds since it pressed (negative before); `held`: how far through the hold, 0 to 1.
+ */
+export function ghostTurn(t: number, fromX: number, fromY: number, toX: number, toY: number, near: number, timing = GHOST_HOLD) {
+  const at = t % timing.every;
+  if (at > timing.gone) return null;
+  const k = Math.min(1, at / timing.there);
+  const e = k * k * (3 - 2 * k);
+  const x = fromX + (toX - fromX) * e;
+  const y = fromY + (toY - fromY) * e;
+  const down = at >= timing.down && at < timing.hold;
+  const alpha = at < 0.2 ? at / 0.2 : at > timing.hold ? Math.max(0, 1 - (at - timing.hold) / (timing.gone - timing.hold)) : 1;
+  const pose: GhostPose = down ? 'down' : Math.hypot(x - toX, y - toY) < near ? 'over' : 'move';
+  return { x, y, pose, alpha, down, since: at - timing.down, held: down ? (at - timing.down) / (timing.hold - timing.down) : 0 };
+}
+
 /** Draws it with its point at (x, y). `finger`: there's no mouse, so no arrow. `ink`: its body while it's held down. */
 export function drawGhostPointer(g: G, x: number, y: number, pose: GhostPose, alpha: number, finger: boolean, ink = '#5ff2ff') {
   if (alpha <= 0) return;
@@ -77,6 +99,13 @@ export function drawGhostPointer(g: G, x: number, y: number, pose: GhostPose, al
   if (pose === 'move' && !finger) stamp(g, ARROW, cx, cy, '#ffffff');
   else stamp(g, pose === 'down' ? HAND_DOWN : HAND, cx - TIP, cy, pose === 'down' ? ink : '#ffffff');
   g.globalAlpha = 1;
+}
+
+let coarse: boolean | null = null;
+/** There's no mouse here: a finger's what points. */
+export function fingerPoints() {
+  coarse ??= typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+  return coarse;
 }
 
 /** A ring of hard dots round (cx, cy), the first `share` of it from the top, clockwise. */

@@ -1,5 +1,5 @@
 import { TRACE } from '@/lib/trace';
-import { hash, PIXEL, pixelDisc, prompt, type TraceFrame, type TraceLook } from './shared';
+import { hash, PIXEL, pixelDisc, type TraceFrame, type TraceLook, teachGhost } from './shared';
 
 // A: mercury. The point's a bead of liquid chrome with the sunset's horizon in it; behind it a thread of the same stuff,
 // necking and breaking into droplets that sag and fall. It builds by taking up more beads, a ring of them round it. Off the
@@ -169,7 +169,7 @@ function draw(g: CanvasRenderingContext2D, f: TraceFrame) {
       stamps.push({ x: bx, y: by, r: 0.8 + 1 * taken });
       layStamps(g, p, 1);
     }
-    if (f.teaching) prompt(g, f, f.on ? 'STAY ON THE BEAD' : 'HOLD ON THE BEAD', ring + 6, f.on ? SUNSET.sky : OXIDE.sky);
+    teachGhost(g, f, true, SUNSET.glow);
   }
   lastX = f.x;
   lastY = f.y;

@@ -291,7 +291,7 @@ function iron(f: RhythmFrame, x: number, y: number, glow: number, heat: number, 
 }
 
 function over(g: CanvasRenderingContext2D, f: RhythmFrame) {
-  const { r, u, w, h, now, dt } = f;
+  const { r, u, w, h, dt } = f;
   layer.begin(w, h);
   for (const c of [...f.circles].reverse()) {
     const show = appear(c.left);
@@ -364,15 +364,6 @@ function over(g: CanvasRenderingContext2D, f: RhythmFrame) {
     const show = appear(c.left);
     if (show <= 0) continue;
     f.label(String(c.number), c.x, c.y + 0.5, r * 0.9, INK.number, show);
-    if (f.teaching)
-      f.label(
-        typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches ? 'TAP' : 'CLICK',
-        c.x,
-        c.y + r * 2.55,
-        r * 1.05,
-        INK.number,
-        0.55 + 0.45 * Math.sin(now * 8)
-      );
   }
   for (const b of f.bursts) {
     const x = b.x * w;

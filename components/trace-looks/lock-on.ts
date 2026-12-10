@@ -1,5 +1,5 @@
 import { TRACE, trace } from '@/lib/trace';
-import { GLYPH_W, PIXEL, pixelLine, plate, prompt, type TraceFrame, type TraceLook } from './shared';
+import { GLYPH_W, PIXEL, pixelLine, plate, prompt, type TraceFrame, type TraceLook, teachGhost } from './shared';
 
 // B: lock-on. A targeting HUD: hard brackets on a moving target, drawn at the very tolerance the game's checking, so what
 // you see is what you've got, closing in step as the lock builds; faint wires in from the view's edges, plots of the target's
@@ -216,7 +216,6 @@ function draw(g: CanvasRenderingContext2D, f: TraceFrame) {
     };
     arrow(-1);
     arrow(1);
-    prompt(g, f, 'YOU STEER', s + 14, main);
     return false;
   }
 
@@ -226,19 +225,7 @@ function draw(g: CanvasRenderingContext2D, f: TraceFrame) {
     ? ['NO TRACK', `ERR  ${pad(error)}`, `LOCK ${pad(f.built * 100)}%`]
     : [f.built >= 1 ? 'LOCKED' : `LOCK ${pad(f.built * 100)}%`, `ERR  ${pad(error)}`, `SPD  ${pad(f.speed)}`];
   plate(g, f, lines, side > 0 ? rulerX + 8 : rulerX - 8 - wide, cy - s, blink ? '#0a0600' : main, blink ? main : undefined);
-  if (trace.back && !f.teaching) prompt(g, f, 'FOLLOW IT AGAIN', s + 14, '#fff4d0');
-  if (f.teaching)
-    prompt(
-      g,
-      f,
-      off
-        ? window.matchMedia('(pointer: coarse)').matches
-          ? 'HOLD YOUR FINGER IN THE BRACKETS'
-          : 'HOLD THE POINTER IN THE BRACKETS'
-        : 'KEEP IT IN THE BRACKETS',
-      s + 14,
-      off ? '#fff4d0' : main
-    );
+  teachGhost(g, f, false, main);
   return false;
 }
 

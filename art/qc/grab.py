@@ -20,6 +20,8 @@ ap.add_argument('--port', type=int, default=3004)
 ap.add_argument('--cols', type=int, default=3)
 ap.add_argument('--scale', type=float, default=.5)
 ap.add_argument('--timeout', type=float, default=90)
+ap.add_argument('--press', default='', help='a key pressed once the condition holds, before the stills (e.g. " " for the boost)')
+ap.add_argument('--wait', type=float, default=0, help='seconds between the press and the first still')
 ap.add_argument('--setup', default='', help='JS run once the dev handles are up, e.g. to skip a tutorial')
 A = ap.parse_args()
 OUT = os.path.join(HERE, 'out', A.name)
@@ -39,8 +41,16 @@ with sync_playwright() as p:
     if A.setup:
         pg.wait_for_function('() => window.__fight && window.__ride && window.__ride.rhythm', timeout=A.timeout * 1000)
         pg.evaluate('() => { ' + A.setup + ' }')
-    pg.wait_for_function(f'() => {{ try {{ return !!({A.until}); }} catch (e) {{ return false; }} }}', timeout=A.timeout * 1000)
+    # (The mouse stirs while it waits: a pointer that's never moved isn't there, to the game.)
+    t0 = time.time(); n = 0
+    while not pg.evaluate(f'() => {{ try {{ return !!({A.until}); }} catch (e) {{ return false; }} }}'):
+        if time.time() - t0 > A.timeout: raise SystemExit('timed out waiting for: ' + A.until)
+        n += 1
+        if not A.touch: pg.mouse.move(A.w * .5 + (n % 2) * 3, A.h * .8)
+        time.sleep(.1)
     cdp = ctx.new_cdp_session(pg) if A.touch else None
+    if A.press: pg.keyboard.press(A.press)
+    if A.wait: time.sleep(A.wait)
     shots = []
     down = False
     for i in range(A.n):

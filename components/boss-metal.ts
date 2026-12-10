@@ -1,4 +1,4 @@
-import { dotRing, drawGhostPointer, drawGhostPress } from '@/components/ghost-pointer';
+import { dotRing, drawGhostPointer, drawGhostPress, fingerPoints, ghostTurn } from '@/components/ghost-pointer';
 import { bead, layStamps, type Stamp, SUNSET } from '@/components/trace-looks/mercury';
 import { PIXEL } from '@/components/trace-looks/shared';
 import { fight } from '@/lib/boss-fight';
@@ -15,9 +15,6 @@ const AMBER = '#ffb300';
 const RED = '#ff3a2a';
 
 type G = CanvasRenderingContext2D;
-
-/** The ghost's turn (s): there by, pressed by, held till, gone by; then a pause, and again. */
-const GHOST = { there: 0.8, down: 0.95, hold: 2.1, gone: 2.4, every: 2.9 };
 
 /** A jagged line of hard dots, afresh every frame. */
 function jagged(g: G, x0: number, y0: number, x1: number, y1: number, thick: number, wander: number) {
@@ -36,12 +33,8 @@ function jagged(g: G, x0: number, y0: number, x1: number, y1: number, thick: num
   }
 }
 
-let coarse: boolean | null = null;
 /** A finger's what's pointing, not a mouse. */
-const byFinger = () => {
-  coarse ??= typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
-  return fight.pointer.touch || coarse;
-};
+const byFinger = () => fight.pointer.touch || fingerPoints();
 
 /** The ghost of the pointer showing what's wanted: to the bead, down on it, held there while the arc runs; and again till it's done. */
 function drawGhost(g: G, w: number, h: number, scale: number, t: number) {
@@ -50,31 +43,21 @@ function drawGhost(g: G, w: number, h: number, scale: number, t: number) {
   const x = b.x * scale;
   const y = b.y * scale;
   const r = b.r * scale;
-  const at = t % GHOST.every;
-  if (at > GHOST.gone) return;
   // From toward the middle of the view, a little below: where a hand would come from.
-  const fromX = x + (x > w / 2 ? -1 : 1) * 44;
-  const fromY = Math.min(h - 30, y + 36);
-  const k = Math.min(1, at / GHOST.there);
-  const e = k * k * (3 - 2 * k);
-  const down = at >= GHOST.down && at < GHOST.hold;
-  const cx = fromX + (x - fromX) * e;
-  const cy = fromY + (y - fromY) * e;
-  const fade = at < 0.2 ? at / 0.2 : at > GHOST.hold ? Math.max(0, 1 - (at - GHOST.hold) / (GHOST.gone - GHOST.hold)) : 1;
-  if (down) {
+  const turn = ghostTurn(t, x + (x > w / 2 ? -1 : 1) * 44, Math.min(h - 30, y + 36), x, y, r + 2);
+  if (!turn) return;
+  if (turn.down) {
     // What holding does: the arc from the taser, faint, and how long it's been held, round the bead.
     g.globalAlpha = 0.5;
     g.fillStyle = '#7fa8ff';
     jagged(g, metal.hand.x / PIXEL, metal.hand.y / PIXEL, x, y, 1, 4);
     for (const o of metal.beads.slice(1, 4)) jagged(g, x, y, o.x * scale, o.y * scale, 1, 3);
     g.globalAlpha = 0.9;
-    dotRing(g, x, y, r + 4, (at - GHOST.down) / (GHOST.hold - GHOST.down), '#ffffff');
+    dotRing(g, x, y, r + 4, turn.held, '#ffffff');
     g.globalAlpha = 1;
   }
-  drawGhostPress(g, cx, cy, at - GHOST.down);
-  // An arrow on its way; the hand once it's on the bead; pushed in while it holds.
-  const over = Math.hypot(cx - x, cy - y) < r + 2;
-  drawGhostPointer(g, cx, cy, down ? 'down' : over ? 'over' : 'move', 0.9 * fade, byFinger(), STEER);
+  drawGhostPress(g, turn.x, turn.y, turn.since);
+  drawGhostPointer(g, turn.x, turn.y, turn.pose, 0.9 * turn.alpha, byFinger(), STEER);
 }
 
 const stamps: Stamp[] = [];

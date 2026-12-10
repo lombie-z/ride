@@ -90,7 +90,6 @@ function over(g: CanvasRenderingContext2D, f: RhythmFrame) {
     }
     f.label(String(c.number), x, y + 0.5, r * 0.9, '#fff4d8', g.globalAlpha);
     // Showing what's wanted: the word, pulsing.
-    if (f.teaching) f.label('CLICK', x, y + r * 2.05, r * 1.05, '#fff4d8', 0.55 + 0.45 * Math.sin(now * 8));
     g.globalAlpha = 1;
   }
   for (const b of f.bursts) {

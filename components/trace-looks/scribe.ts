@@ -1,5 +1,5 @@
 import { TRACE } from '@/lib/trace';
-import { hash, PIXEL, pixelLine, prompt, type TraceFrame, type TraceLook } from './shared';
+import { hash, PIXEL, pixelLine, type TraceFrame, type TraceLook, teachGhost } from './shared';
 
 // D: laser scribe. A thin hard line cut into the glass of the view: white-hot at its head, cooling down through orange to a
 // scored groove, a dark line with a lit edge, that stays a moment. Sparse hard sparks, a tight heat only at the head, and a
@@ -243,7 +243,7 @@ function draw(g: CanvasRenderingContext2D, f: TraceFrame) {
       const v = 40 + Math.random() * 120;
       sparks.push({ x: f.x, y: f.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 30, age: 0, life: 0.18 + Math.random() * 0.32 });
     }
-    if (f.teaching) prompt(g, f, f.on ? 'STAY ON THE CUT' : 'HOLD ON THE CUT', R + 10, f.on ? HEAT[1] : '#ff9a6a');
+    teachGhost(g, f, true, HEAT[1]);
   }
 
   for (let i = sparks.length - 1; i >= 0; i--) {

@@ -1,3 +1,4 @@
+import { drawGhostPointer, drawGhostPress, fingerPoints, GHOST_HOLD, type GhostTiming, ghostTurn } from '@/components/ghost-pointer';
 import type { TracePoint } from '@/lib/trace';
 
 // What the surge's looks have in common: what each frame hands them, and the hard pixels they're drawn with. The overlay's
@@ -146,6 +147,23 @@ export function prompt(g: CanvasRenderingContext2D, f: TraceFrame, text: string,
   const y = f.y + gap + GLYPH_H + 5 > f.h - 4 ? f.y - gap - GLYPH_H - 5 : f.y + gap;
   plate(g, f, [text], f.x - wide / 2, y, colour, back);
 }
+
+/**
+ * Showing what's wanted without saying it: the ghost of the pointer comes from where the real one is to the point, and stays on it. `held`: this one's held down on (the surge's);
+ * otherwise only kept on it (the lock-on's). Nothing while it's being done.
+ */
+export function teachGhost(g: CanvasRenderingContext2D, f: TraceFrame, held: boolean, ink: string) {
+  if (!f.teaching || f.on) return;
+  const far = Math.hypot(f.px - f.x, f.py - f.y) > 30;
+  const fromX = far ? f.px : f.x + (f.x > f.w / 2 ? -1 : 1) * 48;
+  const fromY = far ? f.py : Math.min(f.h - 28, f.y + 40);
+  const turn = ghostTurn(f.now, fromX, fromY, f.x, f.y, 6, held ? GHOST_HOLD : GHOST_STAY);
+  if (!turn) return;
+  if (held) drawGhostPress(g, turn.x, turn.y, turn.since);
+  drawGhostPointer(g, turn.x, turn.y, held ? turn.pose : fingerPoints() ? 'down' : 'move', 0.9 * turn.alpha, fingerPoints(), ink);
+}
+/** On to it and staying: no press to show. */
+const GHOST_STAY: GhostTiming = { there: 0.9, down: 9, hold: 1.9, gone: 2.2, every: 2.6 };
 
 /** A hard one-pixel line, added to the current path (fill it after); `every` leaves gaps, `from` slides them along. */
 export function pixelLine(g: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, every = 1, from = 0) {

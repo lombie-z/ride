@@ -1,5 +1,5 @@
 import { TRACE } from '@/lib/trace';
-import { hash, PIXEL, pixelLine, plate, prompt, type TraceFrame, type TraceLook } from './shared';
+import { hash, PIXEL, pixelLine, plate, type TraceFrame, type TraceLook, teachGhost } from './shared';
 
 // C: phosphor. The view's a scope: a green beam with a square dot on the end, quantised to a coarse stepped grid, its trace
 // decaying down through hard shades of green as phosphor does; a graticule over the view, scanlines through all of it, the odd
@@ -124,7 +124,7 @@ function draw(g: CanvasRenderingContext2D, f: TraceFrame) {
       py = v;
     }
     g.fill();
-    if (f.teaching) prompt(g, f, f.on ? 'STAY ON THE BEAM' : 'NO SIGNAL. HOLD ON THE DOT', size + 34, shades[0], 'rgba(0, 14, 5, 0.86)');
+    teachGhost(g, f, true, shades[0]);
   } else if (f.lost && f.fade > 0) {
     // The tube collapsing: a flash, a flat line across the view, drawn in to nothing.
     const t = 1 - f.fade;

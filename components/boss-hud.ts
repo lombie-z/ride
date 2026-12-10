@@ -1,4 +1,5 @@
 import { drawMetal } from '@/components/boss-metal';
+import { drawGhostPointer, fingerPoints } from '@/components/ghost-pointer';
 import { GLYPH_H, GLYPH_W, PIXEL, pixelText } from '@/components/trace-looks/shared';
 import { boss } from '@/lib/boss';
 import { fight, STAGES } from '@/lib/boss-fight';
@@ -8,7 +9,6 @@ import { fight, STAGES } from '@/lib/boss-fight';
 
 const AMBER = '#ffb300';
 const DIM = '#7a5200';
-const RED_BACK = '#2a0408';
 const STEER = '#5ff2ff';
 const COLD = '#dfe9ff';
 const BLUE = '#5a8cff';
@@ -71,6 +71,14 @@ function chevron(g: G, cx: number, cy: number, size: number, dir: number, ink: s
   else rect(g, cx - dir * half, cy - 1, size, 3, ink);
 }
 
+/** A small solid arrow head, up or down. */
+function chevronUp(g: G, cx: number, cy: number, up: number, ink: string) {
+  for (let i = 0; i < 4; i++) {
+    rect(g, cx - i - 1, cy + (up > 0 ? i : 3 - i) - 1, i * 2 + 3, 3, KEY);
+  }
+  for (let i = 0; i < 4; i++) rect(g, cx - i, cy + (up > 0 ? i : 3 - i), i * 2 + 1, 1, ink);
+}
+
 const scale = () => PIXEL;
 
 export function drawHud(g: G, w: number, h: number, screen: { x: number; y: number; on: boolean; top: number; bottom: number }, now: number) {
@@ -103,7 +111,7 @@ export function drawHud(g: G, w: number, h: number, screen: { x: number; y: numb
     if (fight.sayT > 0 && !fight.fork) {
       const blink = fight.sayT > 2.1 && Math.floor(now * 16) % 2 === 0;
       plated(g, fight.say, w / 2, 40, blink ? '#05070e' : COLD, blink ? COLD : KEY);
-    } else if (fight.goal && !fight.fork) plated(g, fight.goal, w / 2, 40, AMBER);
+    }
   }
   // A flash: arc-white or blood.
   if (fight.flash > 0) {
@@ -147,7 +155,10 @@ function drawMark(g: G, w: number, h: number, s: { x: number; y: number; on: boo
       ink
     );
     const words = `${String(dist).padStart(3, '0')}M L${fight.level}`;
-    if (!fight.copy) plated(g, words, cx, Math.round((top + bottom) / 2 + high / 2) + 4, ink);
+    const tagY = Math.round((top + bottom) / 2 + high / 2) + 4;
+    if (!fight.copy) plated(g, words, cx, tagY, ink);
+    // A level up or down from the rider: which, beside his tag.
+    if (!fight.copy && fight.above) chevronUp(g, Math.round(cx + (words.length * GLYPH_W) / 2 + 8), tagY + 3, fight.above, AMBER);
     if (hot && fight.mode === 'fire' && !fight.copy) plated(g, 'IN RANGE', cx, Math.round((top + bottom) / 2 - high / 2) - 12, ink);
   } else {
     // Off the view: an arrow at its edge, the way he is.
@@ -183,12 +194,15 @@ function drawFork(g: G, w: number, h: number, now: number) {
     if (picked || b.toHim) corners(g, cx - each / 2 + 3, y - 34, each - 6, 62, 8, b.toHim ? RED : ink);
     chevron(g, cx, y - 8, 20, dir, ink);
     plated(g, b.word, cx, y + 10, ink);
-    if (b.toHim) plated(g, 'HE WENT HERE', cx, y - 31, picked ? '#ffffff' : RED, RED_BACK);
   });
-  if (fork.taken) return;
-  const him = fork.branches[fork.pick]?.toHim;
-  const words = fork.teach ? 'MOVE LEFT OR RIGHT TO CHOOSE' : him ? 'AFTER HIM' : 'NOT AFTER HIM';
-  plated(g, words, w / 2, y - 58, him === false && !fork.teach ? RED : STEER);
+  if (fork.taken || !fork.teach || n < 2) return;
+  // The first few: the ghost of the pointer goes across from the one it's taking to the one beside it and back, which is all there is to choosing.
+  const from = left + each * (fork.pick + 0.5);
+  const to = left + each * ((fork.pick > 0 ? fork.pick - 1 : fork.pick + 1) + 0.5);
+  const at = (now % 2.4) / 2.4;
+  const k = at < 0.4 ? at / 0.4 : at < 0.55 ? 1 : at < 0.95 ? 1 - (at - 0.55) / 0.4 : 0;
+  const e = k * k * (3 - 2 * k);
+  drawGhostPointer(g, from + (to - from) * e, y - 60, fingerPoints() ? 'down' : 'move', 0.9, fingerPoints(), STEER);
 }
 
 function drawRear(g: G, w: number, h: number, now: number) {

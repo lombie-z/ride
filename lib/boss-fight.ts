@@ -223,8 +223,8 @@ export const fight = {
   pointer: { x: 0, y: 0, live: false, touch: false, keys: false, down: false, space: false },
   /** A word on the view for a moment (the HUD's). */
   say: '',
-  /** What to do now, always up in the chase: how to get to where he can be hit. */
-  goal: '',
+  /** He's a level up from the rider (1) or down (-1). */
+  above: 0,
   sayT: 0,
   events: [] as FightEvent[],
   /** The foes' files are in: he isn't let off till then. */
@@ -1084,20 +1084,11 @@ function branchesOf(sp: Split, level: number, foeLevel: number): Branch[] {
   return row;
 }
 
-/** The one thing to do to get a shot at him: fire starts by itself once he's in range. */
-function goalNow() {
-  // (Stage two's said without words: components/boss-metal.ts.)
-  if (fight.stage === 'two') return '';
-  if (fight.mode !== 'chase' || fight.foe === 'gone' || fight.foe === 'altar' || fight.foe === 'altarRun' || trace.teaching) return '';
-  const T = tune();
-  if (!boss.me) return '';
+/** Whether he's a level up from the rider (1), down (-1), or on its own (0): the HUD marks it on him. */
+function aboveNow() {
+  if (fight.stage !== 'one' || !boss.me || fight.foe === 'gone') return 0;
   const dz = here.z - arcAt(boss.me.arc, boss.me.s).z;
-  if (Math.abs(dz) >= 15) return dz > 0 ? 'HE IS ABOVE YOU: TAKE AN UP RAMP' : 'HE IS BELOW YOU: TAKE A DOWN RAMP';
-  if (fight.gap < 0) return 'HE IS BEHIND YOU: KEEP THE LOCK AND GET CLEAR';
-  if (fight.inRange) return fireIn > 0 ? 'FIRE RECHARGING' : '';
-  if (fight.gap < T.fire[0]) return 'TOO CLOSE: LET HIM PULL AHEAD';
-  const toRange = Math.max(0, Math.round(fight.gap - T.fire[1]));
-  return `KEEP THE LOCK TO CATCH HIM: ${toRange}M TO FIRE`;
+  return Math.abs(dz) >= 15 ? Math.sign(dz) : 0;
 }
 
 let forkSeen = '';
@@ -1515,7 +1506,7 @@ function update(dt: number, u: number) {
   }
   roundWreck(u);
   updateFork(u, dt);
-  fight.goal = goalNow();
+  fight.above = aboveNow();
 }
 let copyCalled = false;
 

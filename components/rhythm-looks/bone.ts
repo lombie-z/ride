@@ -506,7 +506,6 @@ function over(g: CanvasRenderingContext2D, f: RhythmFrame) {
     const show = appear(c.left);
     if (show <= 0) continue;
     f.label(String(c.number), c.x, c.y + 0.5, r * 0.9, '#f4e6c6', show);
-    if (f.teaching) f.label('CLICK', c.x, c.y + r * 2.55, r * 1.05, '#f4e6c6', 0.55 + 0.45 * Math.sin(now * 8));
   }
   for (const b of f.bursts) {
     const x = b.x * w;
