@@ -14,6 +14,7 @@ ap.add_argument('--port', type=int, default=3010)
 ap.add_argument('--max', type=float, default=0)
 ap.add_argument('--s', type=float, default=-1)
 ap.add_argument('--tag', default='', help='a prefix for the output folder, to keep an earlier pass (e.g. fin gives fin-tour-chrome-desktop)')
+ap.add_argument('--webkit', action='store_true', help="Safari's engine (desktop only)")
 A = ap.parse_args()
 PHONE = A.phone
 W, H = (390, 844) if PHONE else (1280, 720)
@@ -321,7 +322,7 @@ def landing_run(b, page, full=True):
 
 def main():
     with sync_playwright() as p:
-        ctx = open_context(p, W, H, touch=PHONE, video_dir=OUT)
+        ctx = open_context(p, W, H, touch=PHONE, video_dir=OUT, engine='webkit' if A.webkit else 'chrome')
         t_ctx = time.time()
         page = ctx.pages[0]
         errors, http = [], []
@@ -331,7 +332,7 @@ def main():
         page.on('requestfailed', lambda r: (http.append(['FAILED', r.url[:200]]), log('REQFAILED', r.url[:160])) if 'favicon' not in r.url else None)
         page.on('crash', lambda *_: log('PAGE CRASHED'))
         page.add_init_script(INIT)
-        cdp = ctx.new_cdp_session(page)
+        cdp = None if A.webkit else ctx.new_cdp_session(page)  # (touch only; Safari's engine has none)
         b = Bot(page, cdp, 0); b.t_ctx = t_ctx
         url = f'http://localhost:{A.port}/' + SC['q']
         s0 = A.s if A.s >= 0 else SC.get('s', -1)
@@ -374,6 +375,8 @@ def main():
             fr = {'d': [], 'spikes': []}
         d = sorted(x[0] for x in fr['d'][5:])
         stats = {}
+        try: stats['warm'] = page.evaluate("() => window.__warm || null"); log('WARM', stats['warm'])  # precompile.ts's warm draws: queued, drawn, failed
+        except Exception: pass
         if d: stats['all'] = dict(n=len(d), median=d[len(d) // 2], p95=d[int(len(d) * .95)], max=d[-1])
         by = {}
         for ms, lab in fr['d'][5:]: by.setdefault(lab, []).append(ms)

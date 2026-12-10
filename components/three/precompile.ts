@@ -75,11 +75,17 @@ export function precompile(gl: WebGLRenderer, object: Object3D, camera: Camera, 
   return done.then(async (compiled) => {
     await linkNew(gl);
     // (Not waited for: the draws below go on in the background, a program at a time.)
-    if (ahead) warmAhead(gl, scene, camera, object).catch(() => {});
+    if (ahead)
+      warmAhead(gl, scene, camera, object).catch((error) => {
+        warmed.failed++;
+        if (process.env.NODE_ENV === 'development') console.warn('warm draw failed', error);
+      });
     return compiled;
   });
 }
 
+/** How the warm draws are going: a tally for checking they ran (`window.__warm` in dev). */
+export const warmed = { queued: 0, drawn: 0, failed: 0 };
 let slowAt = 0;
 let lastWarm = 0;
 let watching = false;
@@ -176,7 +182,10 @@ function kindsOf(gl: WebGLRenderer, root: Object3D) {
 /** Draws each kind of mesh under an object once (see warmDraw), a program at a time, while the ride's going smoothly. */
 async function warmAhead(gl: WebGLRenderer, world: Scene, camera: Camera, root: Object3D) {
   watch();
-  for (const mesh of kindsOf(gl, root)) {
+  const kinds = kindsOf(gl, root);
+  warmed.queued += kinds.length * 2;
+  if (process.env.NODE_ENV === 'development') (window as unknown as { __warm?: unknown }).__warm = warmed;
+  for (const mesh of kinds) {
     for (const which of [0, 1] as const) {
       for (;;) {
         const now = performance.now();
@@ -185,6 +194,7 @@ async function warmAhead(gl: WebGLRenderer, world: Scene, camera: Camera, root: 
       }
       if (!mesh.parent) break;
       warmDraw(gl, world, camera, mesh, which);
+      warmed.drawn++;
       lastWarm = performance.now();
     }
   }
