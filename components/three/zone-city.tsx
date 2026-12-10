@@ -31,7 +31,7 @@ import { precompile } from './precompile';
 import { RoadJoin } from './road-join';
 import { Traffic } from './traffic';
 import { eyeScreenMaterial, useVoidGloop, voidGloop } from './void-gloop';
-import { CityRoadMirror } from './wet-road';
+import { CityRoadMirror, mirrorFloors } from './wet-road';
 
 // The cities after the green one (art/build-city2.py and on; lib/course.ts ZONES), each loaded during the ride before
 // it: downloaded, its shaders compiled and textures uploaded off to the side, and only then marked ready (the chrome
@@ -86,6 +86,9 @@ const CORE_KINDS = ['Panel', 'Red', 'Led', 'Screen', 'Code', 'Heart', 'Fluid', '
  */
 const NEEDLE_VERTS = 176;
 
+/** The core's plaza, as the road's mirror takes it: the bridge's wide part to the stair's foot (art/core/chamber.py: WALL_U + 12, STAIR_U0, W_BRIDGE). */
+const CORE_PLAZA = { from: -26.5, to: 50, half: 13.4 };
+
 /** Which of each city's floors go before the next city's road comes in. */
 const FADING: Record<number, string[]> = { 1: ['Floor', 'Water'], 2: ['Water', 'Mist', 'Haze', 'Sand'] };
 /** Over how far they thin out, to nothing a little short of the join (m). */
@@ -132,6 +135,38 @@ if (uFadeOn > 0.0 && dot(pastJoin, uJoinDir) > 0.0 && abs(dot(pastJoin, vec2(-uJ
   m.customProgramCacheKey = () => 'join-clip';
 }
 
+/**
+ * The floor of a plaza that the road's mirror spreads over: the glb's own top faces, flat on the road's plane, as x, y pairs
+ * (the mirror's own plane: three's x and -z), three to a triangle. `keep` takes a triangle's middle in that plane.
+ */
+function floorTriangles(scene: Object3D, names: string[], keep: (x: number, y: number) => boolean = () => true) {
+  const out: number[] = [];
+  const [a, b, c, e, f] = [new Vector3(), new Vector3(), new Vector3(), new Vector3(), new Vector3()];
+  // (In the city's own frame, whatever the scene's been placed at.)
+  const toScene = new Matrix4().copy(scene.matrixWorld).invert();
+  for (const name of names) {
+    node(scene, name)?.traverse((o) => {
+      const mesh = o as Mesh;
+      if (!mesh.isMesh) return;
+      const toCity = new Matrix4().multiplyMatrices(toScene, mesh.matrixWorld);
+      const position = mesh.geometry.attributes.position;
+      const index = mesh.geometry.index;
+      for (let i = 0; i < (index ? index.count : position.count); i += 3) {
+        const at = (j: number) => (index ? index.getX(i + j) : i + j);
+        a.fromBufferAttribute(position, at(0)).applyMatrix4(toCity);
+        b.fromBufferAttribute(position, at(1)).applyMatrix4(toCity);
+        c.fromBufferAttribute(position, at(2)).applyMatrix4(toCity);
+        // (Its top faces only, lying at the road's height.)
+        if (Math.max(Math.abs(a.y), Math.abs(b.y), Math.abs(c.y)) > 0.05) continue;
+        if (e.subVectors(b, a).cross(f.subVectors(c, a)).y <= 0) continue;
+        if (!keep((a.x + b.x + c.x) / 3, -(a.z + b.z + c.z) / 3)) continue;
+        out.push(a.x, -a.z, b.x, -b.z, c.x, -c.z);
+      }
+    });
+  }
+  return out;
+}
+
 function ZoneCity({ k, src }: { k: number; src: string }) {
   const { prefix } = ZONES[k];
   const { scene } = useGLTF(src, DRACO_PATH);
@@ -162,6 +197,24 @@ function ZoneCity({ k, src }: { k: number; src: string }) {
     // (The core's has its stairwell and tunnel spliced in after the lab's doors: lib/sections.ts.)
     setZonePaths(k, { in: k === 4 && into ? spliceCore(into, LAB_DOOR) : into, out });
     if (k === 4) placeBulkhead();
+    scene.updateMatrixWorld(true);
+    // (What the road's mirror spreads over, before the meshes are merged: the chrome city's plaza and the apron on out; the
+    // core's bridge, from its wide part to the stair's foot, on the same wet floor. Its u is metres on from the bike's mark.)
+    // (Only kept when found: once the meshes are merged, below, the originals are gone.)
+    const floor =
+      k === 1
+        ? floorTriangles(scene, ['City2.PlazaFloor', 'City2.RoadOutApron'])
+        : k === 4 && into?.points
+          ? floorTriangles(
+              scene,
+              ['City5.CoreFloor'],
+              (x, y) =>
+                x - into.points[into.points.length - 1][0] > CORE_PLAZA.from &&
+                x - into.points[into.points.length - 1][0] < CORE_PLAZA.to &&
+                Math.abs(y - (into.points[into.points.length - 1][1] + 3)) < CORE_PLAZA.half
+            )
+          : [];
+    if (floor.length) mirrorFloors.set(k, floor);
     const leg = course.legs[k];
     leg.end = out?.END ? { x: out.END[0], y: out.END[1], heading: out.END_HEADING ?? 0 } : null;
     leg.shot = shotOf(scene, prefix, k === 4 ? hallSink() : 0);
@@ -253,6 +306,8 @@ function ZoneCity({ k, src }: { k: number; src: string }) {
       // (A floor's only seen from above, and it's see-through only for its fade: drawn once, not back then front, which makes
       // three look up its program each time.)
       if (kind === 'Floor') m.forceSinglePass = true;
+      // (The chrome city's road mirror is blended over its floor, so these are drawn first: wet-road.tsx.)
+      if (k === 1 && FADING[1].includes(kind)) mesh.renderOrder = -2;
       // (The hall's floor fog, under the fill from the hemisphere, read as a flat bright band.)
       if (m.name.endsWith('HallMist')) {
         m.color.multiplyScalar(0.3);
