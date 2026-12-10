@@ -432,7 +432,6 @@ function dashBack() {
   const f = boss.foe;
   Object.assign(f, { arc: lane, s: ((me?.theta ?? 0) + 34 / to.r) * to.r, speed: ride.drive.speed });
   foePlan.turn = 0;
-  foePlan.moveIn = rand(6, 10);
   blend.t = 1;
   setFoe('flee');
   pose();
@@ -574,7 +573,6 @@ function updateFoe(dt: number) {
       if (fight.stage === 'two') {
         // (Coming back up from behind, after the altar: by, on the other lane.)
         if (fight.gap < -4 && arc.kind === 'lane' && f.arc === me.arc && blend.t >= 1) setLane(otherLane(f.arc));
-        updateMoves(dt);
         break;
       }
       if (fight.gap < -12 || fight.gap > 430) setFoe('sweep');
@@ -694,30 +692,6 @@ function updateFoe(dt: number) {
   // (Going round at you when you're near, or he's stopped to look.)
   const lookAt = fight.foe === 'altar' || fight.foe === 'hunt' || fight.gap < 26 ? 1 : 0;
   fight.look += (lookAt - fight.look) * Math.min(1, dt * 2.4);
-}
-
-/** The copy's own: hops on to a wall and back, leaps off a deck to the level below. */
-function updateMoves(dt: number) {
-  const f = boss.foe;
-  const arc = arcOf(f.arc);
-  if (arc.kind === 'wall') {
-    foePlan.wall += dt;
-    if (foePlan.wall > 5.5) {
-      setLane(f.arc.replace('wall.', '').concat('.out'), 1.2, 1.5);
-      fight.events.push({ type: 'hop', on: false });
-      foePlan.moveIn = rand(3, 6);
-    }
-    return;
-  }
-  foePlan.moveIn -= dt;
-  // (Only while the metal's coming: the shots want him on the road.)
-  if (foePlan.moveIn > 0 || arc.kind !== 'lane' || blend.t < 1 || foePlan.ramp || fight.mode !== 'metal' || metal.done || metal.teach) return;
-  // (Not in a tall view: there's no room either side to keep him in it.)
-  if (window.innerHeight > window.innerWidth) return;
-  setLane(`wall.L${arc.level}`, 1.2, 2);
-  foePlan.wall = 0;
-  fight.events.push({ type: 'hop', on: true });
-  foePlan.moveIn = rand(8, 13);
 }
 
 function updateHunt(dt: number) {
@@ -1439,10 +1413,7 @@ function update(dt: number, u: number) {
       apartFor = isNear() ? 0 : apartFor + dt;
       if (apartFor > APART_MAX) dashBack();
       if (metalSettled()) {
-        const a = arcOf(boss.foe.arc);
-        // (Down off the wall for it.)
-        if (a.kind === 'wall' && blend.t >= 1) setLane(a.id.replace('wall.', '').concat('.out'), 1.2, 1.5);
-        if (isNear() && a.kind !== 'wall') {
+        if (isNear()) {
           // A shield that came up well: he answers.
           if (metal.shield.amount >= SHOTS.fullAt) {
             fight.foeBolt = 0.42;

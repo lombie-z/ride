@@ -4,6 +4,7 @@ usage: grab.py --name teach --start '?boss=two' --until "window.__fight && __fig
 import argparse, os, time
 from PIL import Image
 from playwright.sync_api import sync_playwright
+from browser import close_context, open_context
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap = argparse.ArgumentParser()
@@ -28,14 +29,11 @@ OUT = os.path.join(HERE, 'out', A.name)
 os.makedirs(OUT, exist_ok=True)
 BEAD = "() => { const m = window.__fight.metal, u = Math.sqrt(innerWidth * innerHeight) / 133, b = m.beads[0]; return b ? {x: b.x * u, y: b.y * u} : null; }"
 with sync_playwright() as p:
-    b = p.chromium.launch(channel='chrome', headless=True, args=['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'])
-    ctx = b.new_context(viewport={'width': A.w, 'height': A.h}, has_touch=A.touch, is_mobile=A.touch, device_scale_factor=2 if A.touch else 1)
-    pg = ctx.new_page()
+    ctx = open_context(p, A.w, A.h, touch=A.touch)
+    pg = ctx.pages[0]
     errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)[:300]))
     pg.on('console', lambda m: errs.append(m.text[:300]) if m.type == 'error' else None)
-    # (Next's own dev badge isn't the site's.)
-    pg.add_init_script("document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = 'nextjs-portal { display: none !important; }'; document.head.append(s); })")
     pg.goto(f'http://localhost:{A.port}/' + A.start, wait_until='domcontentloaded', timeout=120000)
     if not A.touch: pg.mouse.move(A.w * .5, A.h * .8)
     if A.setup:
@@ -67,7 +65,7 @@ with sync_playwright() as p:
         shots.append(f)
         time.sleep(A.every)
     print('errors', errs[:5])
-    b.close()
+    close_context(ctx)
 ims = [Image.open(f).convert('RGB') for f in shots]
 w, h = ims[0].size
 w2, h2 = int(w * A.scale), int(h * A.scale)

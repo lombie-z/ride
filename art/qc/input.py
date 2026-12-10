@@ -2,6 +2,7 @@
 usage: python3.14 input.py [--port 3004]"""
 import argparse, sys, time
 from playwright.sync_api import sync_playwright
+from browser import close_context, open_context
 ap = argparse.ArgumentParser(); ap.add_argument('--port', type=int, default=3004); A = ap.parse_args()
 ST = "() => { const F = window.__fight, f = F.fight, m = F.metal, u = Math.sqrt(innerWidth * innerHeight) / 133; return { mode: f.mode, down: f.pointer.down, space: f.pointer.space, heat: m.heat, arcing: m.arcing, teach: m.teach, done: m.done, round: m.round, n: m.beads.length, b: m.beads.filter(q => q.x > 4 && q.y > 4 && q.x * u < innerWidth - 16 && q.y * u < innerHeight - 16).map(q => ({ x: q.x * u, y: q.y * u }))[0] || null, speed: window.__ride.ride.drive.speed, ghost: window.__ride.ride.ghost && window.__ride.ride.ghost.amount }; }"
 fails = 0
@@ -10,13 +11,12 @@ def check(name, ok, detail=''):
     print(('PASS ' if ok else 'FAIL ') + name, detail, flush=True)
     if not ok: fails += 1
 def start(p, touch=False):
-    b = p.chromium.launch(channel='chrome', headless=True, args=['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio'])
-    ctx = b.new_context(viewport={'width': 390, 'height': 844} if touch else {'width': 1280, 'height': 720}, has_touch=touch, is_mobile=touch)
-    pg = ctx.new_page()
+    ctx = open_context(p, 390 if touch else 1280, 844 if touch else 720, touch=touch, dpr=1)
+    pg = ctx.pages[0]
     pg.goto(f'http://localhost:{A.port}/?boss=two', wait_until='domcontentloaded')
     pg.wait_for_function('() => window.__fight && window.__ride && window.__ride.rhythm', timeout=90000)
     pg.evaluate("() => { window.__fight.metal.taught = true; window.__ride.rhythm.taught = true; }")
-    return b, ctx, pg
+    return ctx, pg
 def until(pg, cond, secs=60):
     t = time.time()
     while time.time() - t < secs:
@@ -26,7 +26,7 @@ def until(pg, cond, secs=60):
     return pg.evaluate(ST)
 with sync_playwright() as p:
     # 1. Space held from the metal into the shots, let go during the shots: not stuck next round.
-    b, ctx, pg = start(p)
+    ctx, pg = start(p)
     pg.mouse.move(640, 300)
     s = until(pg, lambda s: s['mode'] == 'metal' and s['n'] > 2)
     pg.keyboard.down(' ')
@@ -54,9 +54,9 @@ with sync_playwright() as p:
         v = s['speed']; pg.keyboard.press(' '); time.sleep(.5); s2 = pg.evaluate(ST)
         check('space while towed does nothing', (s2['ghost'] or 0) < .05 and s2['speed'] < v + 15, f"speed {v:.0f} -> {s2['speed']:.0f} ghost {s2['ghost']}")
     else: print('SKIP space while towed: never saw tow', s['mode'])
-    b.close()
+    close_context(ctx)
     # 6. Two fingers: lifting the second keeps the first one's hold.
-    b, ctx, pg = start(p, touch=True)
+    ctx, pg = start(p, touch=True)
     cdp = ctx.new_cdp_session(pg)
     s = until(pg, lambda s: s['mode'] == 'metal' and s['b'])
     at = s['b'] or {'x': 195, 'y': 300}
@@ -69,5 +69,5 @@ with sync_playwright() as p:
     s = pg.evaluate(ST); check('lifting the second finger keeps the hold', s['down'])
     cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': [{'x': at['x'], 'y': at['y'], 'id': 1}]}); time.sleep(.1)
     s = pg.evaluate(ST); check('lifting the first lets go', not s['down'])
-    b.close()
+    close_context(ctx)
 print('FAILS', fails); sys.exit(1 if fails else 0)

@@ -2,6 +2,7 @@
 usage: play.py [--name run1] [--lose one,two,three] [--skill .85] [--start ?at=core] [--w 1280 --h 720] [--max 1500] [--leave PHASE]"""
 import argparse, json, os, random, sys, time
 from playwright.sync_api import sync_playwright
+from browser import close_context, open_context
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap = argparse.ArgumentParser()
@@ -400,13 +401,8 @@ class Run:
         return st
 
 with sync_playwright() as p:
-    # (The installed Chrome: it draws on the GPU headless, which the bundled shell doesn't.)
-    b = p.chromium.launch(channel='chrome', headless=True, args=['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required', f'--window-size={max(W, 500)},{H + 120}'])
-    more = {}
-    if A.video: more.update(record_video_dir=OUT, record_video_size={'width': W, 'height': H})
-    if A.dpr or A.touch: more['device_scale_factor'] = A.dpr or 2
-    ctx = b.new_context(viewport={'width': W, 'height': H}, has_touch=A.touch, is_mobile=A.touch, **more)
-    page = ctx.new_page()
+    ctx = open_context(p, W, H, touch=A.touch, video_dir=OUT if A.video else None, dpr=A.dpr or None)
+    page = ctx.pages[0]
     errors = []; warns = {}
     page.on('pageerror', lambda e: (errors.append('PAGEERROR ' + str(e)[:600]), print('PAGEERROR', str(e)[:600], flush=True)))
     def con(m):
@@ -423,10 +419,9 @@ with sync_playwright() as p:
         if r.status >= 400: print('HTTP', r.status, r.url[:200], flush=True)
     page.on('crash', lambda *_: print('PAGE CRASHED', round(time.time() - R.t0, 1), flush=True))
     page.on('close', lambda *_: print('PAGE CLOSED', flush=True))
-    b.on('disconnected', lambda *_: print('BROWSER DISCONNECTED', flush=True))
+    ctx.on('close', lambda *_: print('BROWSER CLOSED', flush=True))
     page.on('response', aud)
     page.add_init_script(INIT)
-    page.add_init_script("document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = 'nextjs-portal { display: none !important; }'; document.head.append(s); })")
     page.goto(f'http://localhost:{A.port}/' + A.start, wait_until='domcontentloaded', timeout=180000)
     R = Run(page, errors)
     if A.touch or A.throttle: R.cdp = ctx.new_cdp_session(page)
@@ -469,7 +464,6 @@ with sync_playwright() as p:
     print('ERRORS', errors[:20])
     print('WARNINGS', warns)
     video = page.video
-    page.close(); ctx.close()
+    page.close(); close_context(ctx)
     if video:
         os.replace(video.path(), os.path.join(OUT, 'video.webm')); print('VIDEO', os.path.join(OUT, 'video.webm'))
-    b.close()
