@@ -1,7 +1,7 @@
 // How far the loading screen's work has got, as real counts (never a timer): the downloads, then every shader linked
 // (components/three/biome.tsx), then a tour of the scroll's views behind the screen (journey-canvas.tsx). The screen reads the
 // sum; each stage's share is what it costs on a first visit, when the shaders are cold.
-const SHARE = { download: 0.2, link: 0.55, tour: 0.25 };
+const SHARE = { download: 0.4, link: 0.4, tour: 0.2 };
 type Stage = keyof typeof SHARE;
 const done: Record<Stage, number> = { download: 0, link: 0, tour: 0 };
 const listeners = new Set<(value: number) => void>();
