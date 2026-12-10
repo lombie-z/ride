@@ -30,7 +30,7 @@ SCENES = {  # start query, s, max seconds, jump-after (press j if not arrived by
 }
 SC = SCENES[A.scene]
 NAME = f"tour-{A.scene}-{'phone' if PHONE else 'desktop'}"
-OUT = os.path.join(HERE, 'out', NAME)
+OUT = os.path.join(HERE, '..', '..', '..', 'ride-qc-out', NAME)
 os.makedirs(os.path.join(OUT, 'shots'), exist_ok=True)
 MAX = A.max or SC['max']
 LOGF = open(os.path.join(OUT, 'log.txt'), 'w')
