@@ -17,7 +17,7 @@ import { HoloMap } from './holomap';
 import { JourneyCamera } from './journey-camera';
 import { loadingValue, onLoading, setStage } from './loading-progress';
 import { PortalLoader } from './portal';
-import { REHEARSE_PRESS, warmDraw } from './precompile';
+import { precompile, REHEARSE_PRESS, warmDraw } from './precompile';
 import { SectionFx } from './section-fx';
 import { Sky } from './sky';
 import { StartAt } from './start-at';
@@ -53,9 +53,18 @@ const STOPS = [0, 0.03, 0.06, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.78, 0.85, 0.9
 const HOLD = 3;
 function Tour({ onDone }: { onDone: () => void }) {
   const { gl, scene, camera } = useThree();
-  const at = useRef({ i: 0, held: 0, tail: 0, mount: 0, hands: null as Mesh[] | null });
+  const at = useRef({ i: 0, held: 0, tail: 0, mount: 0, pieces: null as [Mesh, 0 | 1][] | null, kicked: false });
   useFrame(() => {
     const s = at.current;
+    // Their programs are started together as the tour begins, to be linked by the time they're drawn.
+    if (REHEARSE_PRESS && !s.kicked) {
+      s.kicked = true;
+      scene.traverse((o) => {
+        const m = o as Mesh;
+        if (m.isMesh && (/^Hands/.test((m.material as Material | undefined)?.name ?? '') || /^(Drive|StreetRiders)/.test(m.name)))
+          precompile(gl, m, camera, scene).catch(() => {});
+      });
+    }
     if (s.i < STOPS.length) {
       warm.at = STOPS[s.i];
       if (++s.held >= HOLD) {
@@ -65,18 +74,22 @@ function Tour({ onDone }: { onDone: () => void }) {
       }
       return;
     }
-    // Then the landing as the press has it (components/three/precompile.ts, REHEARSE_PRESS): each piece of the hands drawn once, a frame
-    // each, then the lens blurring out, then the speed blur coming in, so none of it is first made at the press.
+    // Then the landing as the press has it (components/three/precompile.ts, REHEARSE_PRESS): what the press and the first seconds of the
+    // ride draw first, once each, a frame each (the street and its riders into the post's buffer and the mirror's 4x one, the hands
+    // into the post's), then the lens blurring out, then the speed blur coming in, so none of it is first made at the press.
     if (REHEARSE_PRESS) {
-      if (!s.hands) {
-        s.hands = [];
+      if (!s.pieces) {
+        s.pieces = [];
         scene.traverse((o) => {
-          if ((o as Mesh).isMesh && /^Hands/.test(((o as Mesh).material as Material | undefined)?.name ?? '')) (s.hands as Mesh[]).push(o as Mesh);
+          const m = o as Mesh;
+          if (!m.isMesh) return;
+          if (/^Hands/.test((m.material as Material | undefined)?.name ?? '')) s.pieces?.push([m, 0]);
+          else if (/^(Drive|StreetRiders)/.test(m.name)) s.pieces?.push([m, 0], [m, 1]);
         });
       }
-      const hand = s.hands.shift();
-      if (hand) {
-        warmDraw(gl, scene, camera, hand, 0);
+      const piece = s.pieces.shift();
+      if (piece) {
+        warmDraw(gl, scene, camera, piece[0], piece[1]);
         return;
       }
       if (s.mount < 2 * HOLD) {

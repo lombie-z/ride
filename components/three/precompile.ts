@@ -2,7 +2,7 @@ import { type Camera, HalfFloatType, type InstancedMesh, type Mesh, type Object3
 import { ride } from '@/lib/ride';
 
 /** Whether what the press first draws (the hands, the lens blurring out, the speed blur coming in) is drawn once behind the loading screen (components/three/journey-canvas.tsx). */
-export const REHEARSE_PRESS = false;
+export const REHEARSE_PRESS = true;
 
 let linear: WebGLRenderTarget | null = null;
 
