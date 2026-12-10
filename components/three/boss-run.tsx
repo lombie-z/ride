@@ -221,6 +221,7 @@ function resetRun() {
     bench: -1,
   });
   boss.crisp = 0;
+  boss.shade = 0;
   run.fx.length = 0;
   restGates();
   Object.assign(bossHands, { held: false, pose: 'bars' });
@@ -959,6 +960,8 @@ definePhase('run', 'run', {
   },
   exit(to) {
     boss.crisp = 0;
+    // (A slam's dark mid-fade as the run ends isn't left on the ring's light.)
+    boss.shade = 0;
     if (!to) stopAlarmVoice();
   },
 });
