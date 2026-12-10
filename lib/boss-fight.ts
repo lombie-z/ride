@@ -1170,7 +1170,9 @@ function begin(stage: StageId, why: 'start' | 'advance' | 'restart') {
   fireIn = 1.5;
   traceRetry = 0;
   // (The pointer's already somewhere, from the ride so far.)
-  fightRelease();
+  // (Keys can't be trusted across a stage: a release may have gone to something else. A pointer that's down is still down, a finger kept on the glass from the chase above all.)
+  fight.pointer.space = false;
+  keys.x = keys.y = keys.vx = keys.vy = 0;
   apartFor = 0;
   towTrim.look = towTrim.pitch = 0;
   if (ride.pointer && !fight.pointer.keys) {
@@ -1497,6 +1499,7 @@ if (typeof window !== 'undefined' && process.env.NODE_ENV === 'development') {
   (window as unknown as { __fight?: unknown }).__fight = {
     fight,
     metal,
+    setPhase,
     STAGES,
     HULL,
     hands: bossHands,

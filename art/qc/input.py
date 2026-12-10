@@ -55,6 +55,20 @@ with sync_playwright() as p:
         check('space while towed does nothing', (s2['ghost'] or 0) < .05 and s2['speed'] < v + 15, f"speed {v:.0f} -> {s2['speed']:.0f} ghost {s2['ghost']}")
     else: print('SKIP space while towed: never saw tow', s['mode'])
     close_context(ctx)
+    # 5b. A finger kept down from stage one's end into stage two still holds (it's what a phone player following the lock does).
+    ctx = open_context(p, 390, 844, touch=True, dpr=1); pg = ctx.pages[0]
+    pg.goto(f'http://localhost:{A.port}/?boss=one', wait_until='domcontentloaded')
+    pg.wait_for_function("() => window.__fight && window.__fight.fight.stage === 'one' && window.__fight.fight.mode === 'chase'", timeout=120000)
+    cdp = ctx.new_cdp_session(pg)
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchStart', 'touchPoints': [{'x': 200, 'y': 400, 'id': 1}]}); time.sleep(.3)
+    moved = pg.evaluate("() => { const F = window.__fight; F.metal.taught = true; if (!F.setPhase) return false; F.setPhase('two'); return true; }")
+    if moved:
+        s = until(pg, lambda s: s['mode'] in ('tow', 'metal'), 30)
+        cdp.send('Input.dispatchTouchEvent', {'type': 'touchMove', 'touchPoints': [{'x': 205, 'y': 402, 'id': 1}]}); time.sleep(.2)
+        s = pg.evaluate(ST); check('a finger down from stage one still holds in stage two', s['down'], s['mode'])
+    else: print('SKIP finger across stages: no setPhase on the dev handle')
+    cdp.send('Input.dispatchTouchEvent', {'type': 'touchEnd', 'touchPoints': []})
+    close_context(ctx)
     # 6. Two fingers: lifting the second keeps the first one's hold.
     ctx, pg = start(p, touch=True)
     cdp = ctx.new_cdp_session(pg)
