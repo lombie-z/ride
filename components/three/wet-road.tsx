@@ -409,6 +409,8 @@ export function CityRoadMirror({ k, strength }: { k: number; strength: number })
     const light = isLightDevice();
     const m = new Reflector(geometry, { textureWidth: light ? 320 : 576, textureHeight: light ? 180 : 324, clipBias: 0.003, shader: RoadShader });
     m.name = 'CityRoadMirror';
+    // (Only for the camera: while it shows the street's reflection (below), drawn into that reflection it would read the buffer being drawn.)
+    m.layers.set(NO_MIRROR_LAYER);
     m.rotation.x = -Math.PI / 2;
     m.position.y = 0.03;
     (m.material as unknown as { uniforms: { uMirror: { value: number } } }).uniforms.uMirror.value = strength;
