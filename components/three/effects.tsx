@@ -46,6 +46,9 @@ gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(16.0));`;
  * The finish: bloom on anything brighter than white (the sun, glints and white water), light rays from the sun, and
  * a little vignette and grain once the journey is under way. The hero has none of it, so it matches the blog.
  */
+/** Set in the loading screen's tour, at the landing: the composites the press and the ride need (the lens blurs out, then the speed blur in) are built and drawn once there, not at the press. */
+export const rehearsal = { mount: false, speed: false };
+
 export function Effects({ sun, pixel }: { sun: Mesh | null; pixel: number }) {
   const vignette = useRef<VignetteEffect>(null);
   const grain = useRef<NoiseEffect>(null);
@@ -113,7 +116,7 @@ export function Effects({ sun, pixel }: { sun: Mesh | null; pixel: number }) {
     // they're scaled down to look the same.
     const scale = Math.min(1, state.gl.getPixelRatio() / 1.75);
     // (The still landing shot only: not on the way down, nor once on the bike.)
-    const still = landingAt(journey.frame) * (1 - ride.mount);
+    const still = landingAt(journey.frame) * (1 - ride.mount) * (rehearsal.mount ? 0 : 1);
     if (focus.current) focus.current.bokehScale = 1.8 * still * Math.max(scale, 0.35);
     gate(focus.current, still > 0.01);
     gate(nearBlur.current, still > 0.01);
@@ -151,7 +154,7 @@ export function Effects({ sun, pixel }: { sun: Mesh | null; pixel: number }) {
     if (speedBlur.current) speedBlur.current.set(Math.min(blur, 3.4), surge, fire, veins, ride.drive.beat, hive * Math.min(1, ride.drive.pump * 1.5), ghost);
     // (Stage two's glass edge is cold: a quarter on the look's number says so to the shader, which still reads it as the same look.)
     if (speedBlur.current) speedBlur.current.surgeLook = trace.look + (metal.edge > 0.002 && metal.edge >= ride.drive.surge ? 0.25 : 0);
-    gate(speedBlur.current, blur > 0.002 || surge > 0.002 || fire > 0.002 || veins > 0.002 || ghost > 0.002);
+    gate(speedBlur.current, rehearsal.speed || blur > 0.002 || surge > 0.002 || fire > 0.002 || veins > 0.002 || ghost > 0.002);
     if (liquid.current) {
       const { cover, leaving } = washCover();
       liquid.current.set(cover, leaving);

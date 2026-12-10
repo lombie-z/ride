@@ -1,9 +1,9 @@
 'use client';
 
 import { PerformanceMonitor, SoftShadows, useProgress } from '@react-three/drei';
-import { Canvas, useFrame } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { type RefObject, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import type { Mesh } from 'three';
+import type { Material, Mesh } from 'three';
 import { BEATS, devFlag as flag, isLightDevice, journey, landingAt, pixelSize, warm } from '@/lib/journey';
 import { ride } from '@/lib/ride';
 import { Bike } from './bike';
@@ -12,11 +12,12 @@ import { BossScene } from './boss-scene';
 import { City } from './city';
 import { CoreDoors } from './core-doors';
 import { DriveStreet } from './drive';
-import { Effects } from './effects';
+import { Effects, rehearsal } from './effects';
 import { HoloMap } from './holomap';
 import { JourneyCamera } from './journey-camera';
 import { loadingValue, onLoading, setStage } from './loading-progress';
 import { PortalLoader } from './portal';
+import { precompile, REHEARSE_PRESS, warmDraw } from './precompile';
 import { SectionFx } from './section-fx';
 import { Sky } from './sky';
 import { StartAt } from './start-at';
@@ -51,9 +52,19 @@ function Progress({ onProgress }: { onProgress: (progress: number) => void }) {
 const STOPS = [0, 0.03, 0.06, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.78, 0.85, 0.95, 1];
 const HOLD = 3;
 function Tour({ onDone }: { onDone: () => void }) {
-  const at = useRef({ i: 0, held: 0, tail: 0 });
+  const { gl, scene, camera } = useThree();
+  const at = useRef({ i: 0, held: 0, tail: 0, mount: 0, pieces: null as [Mesh, 0 | 1][] | null, kicked: false });
   useFrame(() => {
     const s = at.current;
+    // Their programs are started together as the tour begins, to be linked by the time they're drawn.
+    if (REHEARSE_PRESS && !s.kicked) {
+      s.kicked = true;
+      scene.traverse((o) => {
+        const m = o as Mesh;
+        if (m.isMesh && (/^Hands/.test((m.material as Material | undefined)?.name ?? '') || /^(Drive|StreetRiders)/.test(m.name)))
+          precompile(gl, m, camera, scene).catch(() => {});
+      });
+    }
     if (s.i < STOPS.length) {
       warm.at = STOPS[s.i];
       if (++s.held >= HOLD) {
@@ -62,6 +73,34 @@ function Tour({ onDone }: { onDone: () => void }) {
         setStage('tour', s.i / (STOPS.length + 1));
       }
       return;
+    }
+    // Then the landing as the press has it (components/three/precompile.ts, REHEARSE_PRESS): what the press and the first seconds of the
+    // ride draw first, once each, a frame each (the street and its riders into the post's buffer and the mirror's 4x one, the hands
+    // into the post's), then the lens blurring out, then the speed blur coming in, so none of it is first made at the press.
+    if (REHEARSE_PRESS) {
+      if (!s.pieces) {
+        s.pieces = [];
+        scene.traverse((o) => {
+          const m = o as Mesh;
+          if (!m.isMesh) return;
+          if (/^Hands/.test((m.material as Material | undefined)?.name ?? '')) s.pieces?.push([m, 0]);
+          else if (/^(Drive|StreetRiders)/.test(m.name)) s.pieces?.push([m, 0], [m, 1]);
+        });
+      }
+      const piece = s.pieces.shift();
+      if (piece) {
+        warmDraw(gl, scene, camera, piece[0], piece[1]);
+        return;
+      }
+      if (s.mount < 2 * HOLD) {
+        warm.at = 1;
+        rehearsal.mount = true;
+        rehearsal.speed = s.mount >= HOLD;
+        s.mount++;
+        return;
+      }
+      rehearsal.mount = false;
+      rehearsal.speed = false;
     }
     // Back on the hero a few frames, so it's what's on screen as the loading screen lifts.
     warm.at = null;
