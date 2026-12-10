@@ -20,9 +20,9 @@ const SECONDS: Partial<Record<EndingStage, number>> = { still: 1.8, off: 2.4, wa
 
 /**
  * Coasting to the wreck, which can be most of a lap off. The last of it (from where the view turns to the wreck) slows gently, at `rate` (m/s2), down to `min`. Before that it's a
- * quiet, quick run in, slowing harder (`hard`), no faster than `max`; or, the further there is to go, up to `far`, so the quiet's about ten seconds, not thirty.
+ * quiet, quick run in, slowing harder (`hard`), no faster than `max`; or, the further there is to go, up to `far`, so the quiet before the wreck's in view is a few seconds, not thirty.
  */
-const COAST = { rate: 2.6, min: 1.5, max: 42, far: 110, within: 9, hard: 12 };
+const COAST = { rate: 2.6, min: 1.5, max: 42, far: 110, within: 6, hard: 12 };
 let coastMax = COAST.max;
 /** How far short it's looking at the wreck by, and that view. */
 const LOOK_FROM = 95;

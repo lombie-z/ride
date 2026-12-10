@@ -74,8 +74,9 @@ export function BossCueOverlay() {
       const wordCss = Math.min(Math.max(15, Math.min(22, W / 40)) * 3.4, W * 0.14);
       const body = wordCss / pixel + 12;
       const tall = Math.round(body * open);
-      // (TAKE's up over the offered weapons, so it sits above them.)
-      const cy = Math.round(h * (word === 'TAKE' ? 0.1 : 0.27));
+      // (TAKE's up over the offered weapons, so it sits above them. FIRE and BREAK come up with their first circles, which stand round him
+      // in the view's top half: those two sit below, over the road.)
+      const cy = Math.round(h * (word === 'TAKE' ? 0.1 : word === 'FIRE' || word === 'BREAK' ? 0.64 : 0.27));
       // (Under three rows it's no band, just a green line across the view as it opens or shuts.)
       if (tall >= 3) {
         const y0 = Math.round(cy - tall / 2);
