@@ -94,3 +94,9 @@ States: open, fixed (commit), raised (the user's call: it changes feel or diffic
 - not a bug: `GL_INVALID_VALUE: glGetProgramiv: Program object expected` x130 on `?boss=three`: the same on boss-v1. To look at, low.
 - not a bug: the 404 at load doesn't come back with the dev badge hidden; to confirm on a production build.
 - not a bug: the phone run that stalled in stage two (armour 1.00 for nine minutes) was the dev server hot-reloading 161 times in the run: the cleanup agent's worktree, with a cloned node_modules, was inside the project folder. Removed. Guards added all the same: a first finger down clears a stale one; a round whose state's gone starts again.
+
+## State at the push to main (367fff4, 2026-12-10)
+
+- open, top: the phone-profile bot run stalls in stage two's shots (`two:fire` for nine minutes, armour never falling). Not yet known whether it's a real touch fault (the three circles stood round him not being tappable, or the run not starting) or the dev server's reloads (305 in that run, from files written under art/qc/out) taking lib/rhythm.ts's state. Desktop passes. Check first: `python3.14 art/qc/play.py --start '?boss=two' --touch --w 390 --h 844` with nothing else writing in the project.
+- open: a production build in a scratch copy stopped with exit 1 on a Next.js security-advisory notice (it recommends `next upgrade`); whether Vercel's build passes wasn't known at the push.
+- not done: the Safari-engine run, the earlier-zones review (recordings are in art/qc/out/tour-*, no report), the shield-formed beat, the bead palette question, the iOS long-press fix checked on a real phone.
