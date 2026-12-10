@@ -23,7 +23,9 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { boss } from '@/lib/boss';
 import { handsGone } from '@/lib/boss-ending';
+import { fight } from '@/lib/boss-fight';
 import { bossHands, type HandPose, TAKE } from '@/lib/boss-hands';
+import { metal } from '@/lib/boss-metal';
 import { course } from '@/lib/course';
 import { isLightDevice, smoothstep } from '@/lib/journey';
 import { anchors, ride, startAt } from '@/lib/ride';
@@ -415,7 +417,10 @@ export function BossHands() {
     }
     // The pilot flame and the rungs, up or offered; on the bars they're kept down.
     const fireLit = offered ? 1 : bossHands.held ? smoothstep(0.5, 0.95, h.r.w) : 0;
-    const arcLit = offered ? 1 : bossHands.held ? smoothstep(0.5, 0.95, h.l.w) : 0;
+    // (Stage two: the taser's rungs die while it's locked out, with a spit now and then, and flare as it comes back.)
+    const lockedOut = fight.stage === 'two' && metal.over;
+    const tase = lockedOut ? (Math.random() < 0.12 ? 0.45 : 0.06) : 1;
+    const arcLit = (offered ? 1 : bossHands.held ? smoothstep(0.5, 0.95, h.l.w) : 0) * tase;
     const r = rig.current;
     if (fireLit > 0) {
       r.worldToLocal(a0.copy(bossHands.flame));

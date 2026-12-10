@@ -1489,10 +1489,16 @@ function update(dt: number, u: number) {
     const p = fight.pointer;
     updateMetal(dt, window.innerWidth, window.innerHeight, { x: p.x, y: p.y, held: p.down || p.space, touch: p.touch });
     if (metal.slow < 0.995) rhythm.slow = Math.min(rhythm.slow, metal.slow);
-    loops.arcs?.level(metal.arcing ? 0.7 : fight.foe === 'altar' ? 0.5 : 0.05);
+    loops.arcs?.level(metal.arcing ? 0.7 : metal.sputter ? 0.16 : fight.foe === 'altar' ? 0.5 : 0.05);
     if (metal.boiled) bossSound(some('taser-crackle-1', 'taser-crackle-2'), { level: 0.55 });
     if (metal.arrived) bossSound(some('hydraulic-hiss-1', 'hydraulic-hiss-2'), { level: 0.3 });
-    if (metal.overheated) bossSound('arc-crack', { level: 0.6 });
+    if (metal.overheated) {
+      bossSound('arc-crack', { level: 0.6 });
+      bossSound('hydraulic-hiss-2', { level: 0.22 });
+    }
+    // (A weak taser's hum while it spits; a dead click when it's locked out; a chirp when it's back.)
+    if (metal.duds) bossSound('arc-crack', { level: 0.16 });
+    if (metal.returned) bossSound('taser-zap', { level: 0.3 });
     // The metal's done: the shield's snapped shut on him (a hard clank), or there's none and his plates have vented (a hiss), for the shots to refer to.
     if (metal.beat.step) bossSound('taser-zap', { level: 0.45 });
     if (answerIn > 0) {

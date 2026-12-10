@@ -59,6 +59,11 @@ export const metal = {
   heat: 0,
   over: false,
   arcing: false,
+  /** Held with nothing in reach: a weak spit that falls short. A dead press on the locked-out taser: seconds since. Seconds since it came back. Last frame's hold, for the press. */
+  sputter: false,
+  dud: 9,
+  back: 9,
+  was: false,
   arcs: [] as number[],
   /** The mercury on the glass, for components/three/effects.tsx. */
   edge: 0,
@@ -75,6 +80,8 @@ export const metal = {
   boiled: 0,
   arrived: 0,
   overheated: false,
+  duds: 0,
+  returned: false,
 };
 
 const hitsFor = (a: number) => (a < 0.03 ? 0 : a < 0.34 ? 1 : a < 0.67 ? 2 : 3);
@@ -119,7 +126,24 @@ export function startMetal(round: number) {
 }
 
 export function resetMetal() {
-  Object.assign(metal, { on: false, t: 0, round: 0, spawn: 0, landed: 0, done: false, heat: 0, over: false, arcing: false, edge: 0, teach: 0, slow: 1 });
+  Object.assign(metal, {
+    on: false,
+    t: 0,
+    round: 0,
+    spawn: 0,
+    landed: 0,
+    done: false,
+    heat: 0,
+    over: false,
+    arcing: false,
+    sputter: false,
+    dud: 9,
+    back: 9,
+    was: false,
+    edge: 0,
+    teach: 0,
+    slow: 1,
+  });
   metal.beads.length = 0;
   metal.arcs.length = 0;
   metal.bits.length = 0;
@@ -143,11 +167,23 @@ function dropBead(b: Bead) {
 function updateArc(dt: number, unit: number, px: number, py: number, held: boolean, touch: boolean) {
   metal.arcs.length = 0;
   metal.arcing = false;
+  metal.sputter = false;
+  metal.dud += dt;
+  metal.back += dt;
+  const press = held && !metal.was;
+  metal.was = held;
   if (metal.over) {
+    // (A press on the locked-out taser says so: a dead click, not nothing.)
+    if (press && metal.on) {
+      metal.dud = 0;
+      metal.duds++;
+    }
     metal.heat -= dt * ARC.coolOver;
     if (metal.heat <= 0) {
       metal.heat = 0;
       metal.over = false;
+      metal.back = 0;
+      metal.returned = true;
     }
     return;
   }
@@ -174,7 +210,10 @@ function updateArc(dt: number, unit: number, px: number, py: number, held: boole
     metal.overheated = true;
     return;
   }
-  if (!first) return;
+  if (!first) {
+    metal.sputter = true;
+    return;
+  }
   metal.arcing = true;
   metal.arcs.push(metal.hand.x / unit, metal.hand.y / unit, first.x, first.y);
   // Through what's touching: nearest out, as far as it goes.
@@ -213,6 +252,8 @@ export function updateMetal(dt: number, w: number, h: number, pointer: { x: numb
   metal.beat.step = false;
   metal.arrived = 0;
   metal.overheated = false;
+  metal.duds = 0;
+  metal.returned = false;
   const { W, H, shield } = metal;
   metal.edge += ((metal.on && !metal.done ? 0.62 : 0) - metal.edge) * Math.min(1, dt * 1.6);
   const cx = metal.at.on ? metal.at.x / unit : W / 2;
