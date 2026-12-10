@@ -51,14 +51,16 @@ const MISFIRE = { metres: 10, seconds: 0.16, lockout: 0.8, kickFov: 7 };
  * `drop`: seconds from the door's start to its landing. `late`: seconds short at cruise. (Longer drop, more time to press; more late, a closer thing.)
  */
 const GATE_BEATS: { drop: number; late: number }[] = [
-  { drop: 1.05, late: 0.2 }, // the first, slowed to teach it
-  { drop: 0.82, late: 0.16 },
-  { drop: 0.64, late: 0.17 }, // the snap, 58 m on from the one before
-  { drop: 0.92, late: 0.12 }, // slow, and looks makeable
-  { drop: 0.68, late: 0.19 }, // the last, quick
+  { drop: 1.15, late: 0.2 }, // the first, slowed to teach it
+  { drop: 0.92, late: 0.16 },
+  { drop: 0.72, late: 0.17 }, // the snap, 58 m on from the one before
+  { drop: 1.02, late: 0.12 }, // slow, and looks makeable
+  { drop: 0.76, late: 0.19 }, // the last, quick
 ];
 /** Depth of the door's foot (m below where it hangs; the deck's 8) at which it hits a rider: the bike and rider stand about 2 m, so 2.4 m clear. */
 const CLEAR_DEPTH = 5.6;
+/** How far down the door hangs while it waits (m): low enough that its foot's in the frame as it comes, not out of the top of it. */
+const HANG = 2.5;
 /** The bike's nose, ahead of the eye (m): the door's checked there. */
 const REACH = 2.5;
 /** A clip: speed kept, how far the door kicks back up, how quick (s), the red flash. */
@@ -135,10 +137,10 @@ const newGate = (i: number, s: number): Gate => {
     s,
     drop: b.drop,
     late: b.late,
-    tClip: b.drop * Math.sqrt(CLEAR_DEPTH / 8),
+    tClip: b.drop * Math.sqrt((CLEAR_DEPTH - HANG) / (LONG_TRAVEL - HANG)),
     state: 'wait',
     tt: 0,
-    depth: 0,
+    depth: HANG,
     contact: '',
     at: 0,
     atT: 0,
@@ -637,7 +639,7 @@ function stepGates(dt: number, u: number) {
         g.state = 'closing';
         g.tt = 0;
         g.was = 0;
-        g.depth = 0;
+        g.depth = HANG;
         bossSound(pick('hydraulic-hiss', 2), { level: 0.7 });
         const fx = current.fx;
         if (fx) run.fx.push((clock) => gateVent(p, fx, clock));
@@ -648,7 +650,7 @@ function stepGates(dt: number, u: number) {
         g.was = g.tt;
         g.tt += dt;
         if (g.state === 'closing') {
-          g.depth = fall(g.tt, 0, g.drop, 0.25)[0];
+          g.depth = HANG + ((LONG_TRAVEL - HANG) * fall(g.tt, 0, g.drop, 0.25)[0]) / LONG_TRAVEL;
           if (!g.contact && u >= near) {
             g.contact = g.depth >= CLEAR_DEPTH ? 'clip' : 'clean';
             g.at = g.depth;
@@ -1304,9 +1306,10 @@ export function BossRun() {
         run.bench = Math.min(1, run.bench + dt / BENCH.seconds);
         const k = run.bench * run.bench * (3 - 2 * run.bench);
         pieces.bench.position.z = pieces.benchZ - BENCH.shift * k;
-        if (fx && Math.floor(was * 5) !== Math.floor(run.bench * 5)) {
+        // (A little dust off its feet as it fetches up, not a bank of it left in the lane.)
+        if (fx && was < 1 && run.bench >= 1) {
           here.copy(pieces.bench.position);
-          fx.dust.spawn(clock, here.x + (Math.random() - 0.5) * 5, here.y + 0.1, here.z + 1.6, 0, 1, 0, 5, 7, 0.4, 0, Math.random() * 0.1);
+          fx.dust.spawn(clock, here.x, here.y + 0.1, here.z + 1.6, 0, 1, 0, 3, 4, 0.35);
         }
         if (was < 1 && run.bench >= 1) {
           bossSound('ram-impact-2', { level: 0.55 });

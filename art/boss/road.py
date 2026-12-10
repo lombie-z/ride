@@ -409,7 +409,7 @@ RUN = {
 }
 # The spiral's hazards, by how far down it, not evenly and not simply turn about: a chicane of gates, a pair of traps running into a gate, stretches with nothing.
 # side: which side of the road's centre the line goes, + left: the gate's gap there, the trap's plate on the other side.
-# fall: over how many metres of the ride a gate's leaves come down; land: where the long leaf hits, against the rider crossing it, so they shut just as they're slipped through.
+# fall, land: no longer read for the gates (they close on a clock now: components/three/boss-run.tsx GATE_BEATS); the windows they write still place the data.
 # jam: how far of its travel the short leaf gets (a gate that sticks, sparking). lift: over how many metres a trap's plate comes up.
 GATE_PLAN = (
     {'at': 0.13, 'side': -1, 'fall': 30.0, 'land': -3.0, 'jam': 1.0},
