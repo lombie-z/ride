@@ -16,6 +16,7 @@ import {
   type Object3D,
   PlaneGeometry,
   RepeatWrapping,
+  ShaderMaterial,
   Sprite,
   SpriteMaterial,
   type Texture,
@@ -34,13 +35,24 @@ const GAP = 4.8;
 const FOOT_X = 0.88;
 
 /** What each gate is like. `dread` 0 to 1 down the run: the light thins and breaks up, the strobes quicken, the beacon spins faster. `slot`: the light through the gap; `edge`: the door's hazard flash. */
-type Mood = { slot: [number, number, number]; gain: number; spin: number; strobe: number; flicker: number; pool: number; edge: [number, number, number] };
+type Mood = {
+  slot: [number, number, number];
+  gain: number;
+  spin: number;
+  strobe: number;
+  flicker: number;
+  blink: number;
+  pool: number;
+  edge: [number, number, number];
+};
 const MOODS: Mood[] = [
-  { slot: [0.74, 0.92, 1], gain: 3.4, spin: 1.5, strobe: 5, flicker: 0, pool: 30, edge: [1, 0.78, 0.05] },
-  { slot: [0.8, 0.94, 1], gain: 3.2, spin: 1.9, strobe: 6.5, flicker: 0, pool: 26, edge: [1, 0.7, 0.04] },
-  { slot: [0.9, 0.93, 0.98], gain: 3.0, spin: 2.6, strobe: 9, flicker: 0.12, pool: 22, edge: [1, 0.4, 0.04] },
-  { slot: [0.82, 0.9, 1], gain: 2.8, spin: 2.2, strobe: 7, flicker: 0.2, pool: 30, edge: [1, 0.62, 0.04] },
-  { slot: [1, 0.82, 0.74], gain: 2.7, spin: 3.4, strobe: 11, flicker: 0.4, pool: 20, edge: [1, 0.12, 0.03] },
+  // (The first is the teacher: steady, plain, clear.)
+  { slot: [0.74, 0.92, 1], gain: 3.4, spin: 1.2, strobe: 4, flicker: 0, blink: 0, pool: 30, edge: [1, 0.78, 0.05] },
+  { slot: [0.8, 0.94, 1], gain: 3.2, spin: 1.9, strobe: 6.5, flicker: 0, blink: 0, pool: 26, edge: [1, 0.7, 0.04] },
+  { slot: [0.9, 0.93, 0.98], gain: 3.0, spin: 2.6, strobe: 9, flicker: 0.12, blink: 0, pool: 22, edge: [1, 0.4, 0.04] },
+  { slot: [0.82, 0.9, 1], gain: 2.8, spin: 2.2, strobe: 7, flicker: 0.2, blink: 0.25, pool: 30, edge: [1, 0.62, 0.04] },
+  // (The last: the light's failing, so the gap is only there in flashes, and it's red.)
+  { slot: [1, 0.55, 0.42], gain: 3.2, spin: 3.4, strobe: 11, flicker: 0.4, blink: 0.75, pool: 20, edge: [1, 0.1, 0.03] },
 ];
 
 /** The slot's light, flickering: 1 steady, in fits down to a third where `amount` is up (as the dying lamps do: components/three/run-dress.tsx). */
@@ -48,6 +60,14 @@ function stutter(t: number, seed: number, amount: number) {
   if (amount <= 0) return 1;
   const slow = Math.sin(t * 7.3 + seed * 3.1) + Math.sin(t * 17 + seed * 1.7);
   return slow > 1.35 ? 1 - 0.7 * amount * 2 : 1 - 0.18 * amount * (0.5 + 0.5 * Math.sin(t * 41 + seed));
+}
+
+/** A failing lamp: off for stretches (more of them the higher `amount`), on in flashes; never dark for the last few metres, or the gap couldn't be read at all. */
+function blinks(t: number, seed: number, amount: number, m: number) {
+  if (amount <= 0) return 1;
+  const wave = Math.sin(t * 9.1 + seed) + Math.sin(t * 23 + seed * 2.3) * 0.7 + Math.sin(t * 3.7 + seed * 0.6) * 0.5;
+  const off = wave < -2.2 + 3 * amount ? 0.06 : 1;
+  return off + (1 - off) * (1 - ease(4, 16, m));
 }
 
 function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, pixel = false) {
@@ -66,18 +86,6 @@ function canvasTexture(w: number, h: number, draw: (g: CanvasRenderingContext2D)
 
 /** One set of textures for all the gates. */
 function makeTextures() {
-  // The slot: a column of light, hottest at its foot and in its middle, with a hard edge to it.
-  const slot = canvasTexture(32, 64, (g) => {
-    for (let y = 0; y < 64; y++) {
-      for (let x = 0; x < 32; x++) {
-        const across = 1 - Math.abs((x + 0.5) / 16 - 1) ** 3;
-        const up = 0.55 + 0.45 * (y / 63) ** 1.4;
-        const a = Math.max(0, across) * up;
-        g.fillStyle = `rgba(255,255,255,${a})`;
-        g.fillRect(x, y, 1, 1);
-      }
-    }
-  });
   // The glare along the door's foot, and the pool on the road: soft, wide, long.
   const streak = canvasTexture(64, 16, (g) => {
     const grad = g.createLinearGradient(0, 0, 64, 0);
@@ -93,16 +101,6 @@ function makeTextures() {
     g.globalCompositeOperation = 'destination-out';
     g.fillStyle = fade;
     g.fillRect(0, 0, 64, 16);
-  });
-  const pool = canvasTexture(32, 64, (g) => {
-    for (let y = 0; y < 64; y++) {
-      for (let x = 0; x < 32; x++) {
-        const across = Math.max(0, 1 - Math.abs((x + 0.5) / 16 - 1) ** 1.6);
-        const along = ((63 - y) / 63) ** 1.8;
-        g.fillStyle = `rgba(255,255,255,${across * along})`;
-        g.fillRect(x, y, 1, 1);
-      }
-    }
   });
   // Chevrons for the road (pointing the way it's ridden: up the texture), hard-edged.
   const chevrons = canvasTexture(
@@ -159,7 +157,77 @@ function makeTextures() {
     g.fillStyle = grad;
     g.fillRect(0, 0, 4, 32);
   });
-  return { slot, streak, pool, chevrons, hazard, dot, beam };
+  return { streak, chevrons, hazard, dot, beam };
+}
+
+// The slot and the pool are drawn as light, not as pictures of it: a gradient (hottest at the floor and at the door's lower edge, thinning up and out), quantised by an ordered dither
+// at the post buffer's own pixel size, so their edges break up in hard pixels like everything else in the shot, and never come out as a flat white shape. Dust catches in the slot.
+const BAYER = `
+float bayer(vec2 p) {
+  ivec2 q = ivec2(mod(p, 4.0));
+  float m[16] = float[16](0.,8.,2.,10., 12.,4.,14.,6., 3.,11.,1.,9., 15.,7.,13.,5.);
+  return (m[q.x + q.y * 4] + 0.5) / 16.0;
+}
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+`;
+const VERT = `
+varying vec2 vUv;
+varying float vA;
+attribute vec4 color;
+void main() {
+  vUv = uv;
+  vA = color.a;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+const SLOT_FRAG = `${BAYER}
+uniform vec3 uColor;
+uniform float uTime;
+uniform float uTop;
+uniform float uLevels;
+varying vec2 vUv;
+varying float vA;
+void main() {
+  float across = abs(vUv.x * 2.0 - 1.0);
+  float side = 1.0 - smoothstep(0.3, 1.0, across);
+  float y = vUv.y;
+  float foot = pow(1.0 - smoothstep(0.0, 0.62, y), 1.7);
+  float lip = smoothstep(uTop - 0.38, uTop, y);
+  float hot = max(foot, lip * 0.85);
+  float i = (0.2 + 0.8 * hot) * side;
+  vec2 cell = floor(vec2(vUv.x * 8.0, y * 20.0 - uTime * 1.7));
+  float d = hash(cell);
+  i *= 1.0 + step(0.9, d) * 0.9 * (0.35 + 0.65 * hot);
+  i *= 0.88 + 0.12 * hash(cell + 7.0);
+  float q = floor(i * uLevels + bayer(gl_FragCoord.xy)) / uLevels;
+  if (q <= 0.0) discard;
+  vec3 col = mix(uColor * vec3(0.45, 0.7, 1.0), uColor, hot);
+  gl_FragColor = vec4(col * q, 1.0);
+}`;
+const POOL_FRAG = `${BAYER}
+uniform vec3 uColor;
+uniform float uLevels;
+varying vec2 vUv;
+varying float vA;
+void main() {
+  float across = abs(vUv.x * 2.0 - 1.0);
+  float i = vA * (1.0 - pow(across, 1.5));
+  i *= 0.8 + 0.2 * hash(floor(vec2(vUv.x * 7.0, vUv.y * 40.0)));
+  float q = floor(i * uLevels + bayer(gl_FragCoord.xy)) / uLevels;
+  if (q <= 0.0) discard;
+  gl_FragColor = vec4(uColor * q, 1.0);
+}`;
+
+function lightMaterial(frag: string, uniforms: Record<string, { value: unknown }>) {
+  return new ShaderMaterial({
+    uniforms: { uColor: { value: new Color(0) }, uLevels: { value: 4 }, ...uniforms },
+    vertexShader: VERT,
+    fragmentShader: frag,
+    transparent: true,
+    blending: AdditiveBlending,
+    depthWrite: false,
+    side: DoubleSide,
+    fog: false,
+  });
 }
 
 const light = (map: Texture, extra: Partial<ConstructorParameters<typeof MeshBasicMaterial>[0]> = {}) =>
@@ -261,7 +329,7 @@ export function makeGateRigs() {
     };
 
     // The slot: through the gap, just behind the leaves, from the deck up to where the door hangs.
-    const slotMat = own(light(tex.slot, { color: new Color(0) }));
+    const slotMat = own(lightMaterial(SLOT_FRAG, { uTime: { value: 0 }, uTop: { value: 0.6 } }));
     const slotGeo = own(new PlaneGeometry(GAP - 0.1, DECK + 1));
     const slot = place(new Mesh(slotGeo, slotMat));
     slot.position.set(0.95, -DECK / 2 + 0.5 - 0.05, 0);
@@ -279,16 +347,19 @@ export function makeGateRigs() {
 
     // The road: the pool of it, and chevrons running into the gap.
     const length = mood.pool + 10;
-    const poolMat = own(light(tex.pool, { color: new Color(0), vertexColors: true, depthTest: false }));
-    const poolGeo = own(roadStrip(line, at - length, at - 1.4, (d) => GAP + 5 * Math.min(1, d / length), length, 0.16));
+    const poolMat = own(lightMaterial(POOL_FRAG, {}));
+    poolMat.polygonOffset = true;
+    poolMat.polygonOffsetFactor = -4;
+    poolMat.polygonOffsetUnits = -4;
+    const poolGeo = own(roadStrip(line, at - length, at - 1.4, (d) => GAP + 5 * Math.min(1, d / length), length, 0.3));
     const poolMesh = place(new Mesh(poolGeo, poolMat));
     poolMesh.renderOrder = 2;
     parent.add(poolMesh);
     const chevTex = tex.chevrons.clone();
     chevTex.needsUpdate = true;
     own(chevTex);
-    const chevMat = own(light(chevTex, { color: new Color(0), vertexColors: true, depthTest: false }));
-    const chevGeo = own(roadStrip(line, at - 70, at - 3, () => GAP, 3.4, 0.2));
+    const chevMat = own(light(chevTex, { color: new Color(0), vertexColors: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+    const chevGeo = own(roadStrip(line, at - 70, at - 3, () => GAP, 3.4, 0.35));
     const chevrons = place(new Mesh(chevGeo, chevMat));
     chevrons.renderOrder = 3;
     parent.add(chevrons);
@@ -366,18 +437,26 @@ export function makeGateRigs() {
         const open = Math.max(0, Math.min(1, (shut - g.depth) / (shut - hang)));
         // How near to the clear depth it is: 0 hanging, 1 at the depth that hits a rider, over it past that.
         const danger = Math.max(0, Math.min(1.4, (g.depth - hang) / (clear - hang)));
-        const flick = stutter(clock, seed, mood.flicker);
+        const flick = stutter(clock, seed, mood.flicker) * blinks(clock, seed, mood.blink, m);
         const strobe = Math.sin(clock * mood.strobe * (1 + danger)) > 0 ? 1 : 0.18;
 
         // The slot: steady while it waits, brightening as it narrows, gone with the slam.
         // (Held in as it fills the view: it's the shape to see, not a flash to be blinded by.)
         const k = shutNow
           ? 0
-          : mood.gain * (0.75 + 0.9 * danger) * flick * (0.45 + 0.55 * Math.min(1, open * 1.4)) * (0.12 + 0.88 * ease(3, 28, m)) * ease(-0.5, 2.5, m);
+          : mood.gain *
+            (0.75 + 0.9 * danger) *
+            flick *
+            (0.45 + 0.55 * Math.min(1, open * 1.4)) *
+            (0.12 + 0.88 * ease(3, 28, m)) *
+            ease(-0.5, 2.5, m) *
+            (g.state === 'clipped' ? 0.35 : 1);
         out.setRGB(mood.slot[0] * k, mood.slot[1] * k, mood.slot[2] * k);
-        slotMat.color.copy(out);
+        (slotMat.uniforms.uColor.value as Color).copy(out).multiplyScalar(0.7);
+        slotMat.uniforms.uTime.value = clock;
+        slotMat.uniforms.uTop.value = (8.05 - g.depth) / 9;
         glareMat.color.copy(out).multiplyScalar(0.28);
-        poolMat.color.copy(out).multiplyScalar(0.55 * (0.5 + 0.5 * open) * ease(4, 30, m));
+        (poolMat.uniforms.uColor.value as Color).copy(out).multiplyScalar(0.3 * (0.5 + 0.5 * open) * ease(4, 30, m));
         trim(poolGeo, at - length, at - 1.4, at - reach - m + 8);
         trim(chevGeo, at - 70, at - 3, at - reach - m + 8);
         // The chevrons: yellow, a run of them toward the gap, dimmer once it starts (the light's the thing then).
@@ -410,7 +489,7 @@ export function makeGateRigs() {
         edgeNow.setRGB(mood.edge[0], mood.edge[1], mood.edge[2]);
         const ek = closing ? 1.2 + 2.2 * strobe : 0.9;
         faceMat.color.copy(edgeNow).multiplyScalar(ek);
-        underMat.color.setRGB(4, 4, 3.4).multiplyScalar(shutNow ? 0.6 : 0.5 + 0.7 * strobe + 0.8 * Math.min(1, danger));
+        underMat.color.setRGB(2.6, 2.6, 2.2).multiplyScalar(shutNow ? 0.6 : 0.5 + 0.7 * strobe + 0.8 * Math.min(1, danger));
         rimMat.color.copy(edgeNow).multiplyScalar((closing ? 2.4 * strobe + 0.6 : 0.9) * (0.3 + 0.7 * closeness));
       },
       dispose() {

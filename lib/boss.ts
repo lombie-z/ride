@@ -158,6 +158,8 @@ export const boss = {
   cold: 0,
   /** 0 to 1: the run's gates ask for the air to clear (less blur, the red thinned, a longer sight) for the second or two a gate's in play (components/three/boss-run.tsx). */
   crisp: 0,
+  /** 0 to 1: the light goes for a beat (a door passing over the rider, the slam behind), dimming what's lit by the scene's lights (components/three/boss-run.tsx). */
+  shade: 0,
   /** The press that rides on's been made: it goes once the road's in. */
   asked: false,
 };

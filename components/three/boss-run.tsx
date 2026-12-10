@@ -68,6 +68,8 @@ const HANG = 2.5;
 const REACH = 2.5;
 /** A clip: speed kept, how far the door kicks back up, how quick (s), the red flash. */
 const CLIP = { keep: 0.35, floor: 10, rebound: 3.6, up: 0.12, lockout: 0.6, shake: 0.5 };
+/** The squeeze: the view lifts to the door's edge and widens as it comes over (so the edge sweeps close through the top of the frame), a hard shadow crosses the rider as it passes, a clip kicks the view down; `lead`/`after` s round contact. */
+const SQUEEZE = { lead: 0.5, full: 0.14, hold: -0.1, after: 0.55, pitch: 11, fov: 9, kick: 13, shade: 0.9, dark: 0.55 };
 /** The air clearing for a gate: seconds before contact it starts, after it lingers, and how fast it comes and goes (per s). */
 const CRISP = { lead: 2.4, after: 0.7, in: 3, out: 1.6 };
 /** The first gate's teaching: the speed the ride slows to down to it (m/s), and how long before the door starts the ghost presses (s). */
@@ -80,6 +82,8 @@ const HALT = 13;
 const SPIRAL_VIEW: BossView = { look: 15, fov: 84, pitch: 6.5 };
 /** On a tall, narrow screen the bend's gate would sit off its left edge: it looks further into the bend. */
 const SPIRAL_VIEW_NARROW: BossView = { look: 28, fov: 84, pitch: 6.5 };
+const SPIRAL_BASE = { fov: 84, pitch: 6.5 };
+const SPIRAL_BASE_NARROW = { fov: 84, pitch: 6.5 };
 /** How long the weapons are held out before it takes them for you (s). */
 const AUTO_TAKE = 4.5;
 const SHUTTER = { rise: 8, seconds: 1, after: 0.4 };
@@ -176,6 +180,8 @@ const run = {
   /** Seconds since the exit shutter went, -1 before. */
   blown: -1,
   shake: 0,
+  /** 1 as a door slams, down to 0: the world ahead dark for a beat (squeeze()). */
+  dark: 0,
   shutter: -1,
   soundIndex: 0,
   evacuate: null as (() => void) | null,
@@ -206,6 +212,7 @@ function resetRun() {
     idle: 2,
     blown: -1,
     shake: 0,
+    dark: 0,
     shutter: -1,
     skid: 0,
     taught: false,
@@ -589,18 +596,16 @@ function onDoor(p: Piece, x: number, y: number, z: number, out: Vector3) {
 }
 
 /** Sparks off the door's foot, along its width: `n` bursts at about `size` m. */
-function doorSparks(p: Piece, fx: Fx, clock: number, size: number, n = 3, lift = 0) {
+function doorSparks(p: Piece, fx: Fx, clock: number, size: number, n = 3, lift = 0, dir = 1) {
   for (let k = 0; k < n; k++) {
     onDoor(p, -0.9, 0.05, -2.2 + (k * 4.4) / Math.max(1, n - 1), place);
-    fx.sparks.spawn(clock, place.x, place.y + lift, place.z, 0, 1, 0, size, size, 1, 0, k * 0.025);
+    fx.sparks.spawn(clock, place.x, place.y + lift, place.z, 0, dir, 0, size, size, 1, 0, k * 0.025);
   }
 }
 
 /** The bike's under the door in time: a rush of sparks off the foot as it goes by, the slam to come right behind. */
 function cleanPass(p: Piece) {
   run.shake = Math.max(run.shake, 0.3);
-  boss.view.fov += 5;
-  boss.view.pitch += 3.5;
   bossHands.sputter = 1;
   bossSound('boost-sparks-2', { level: 0.8 });
   bossSound('arc-crack', { level: 0.5 });
@@ -623,8 +628,6 @@ function clip(p: Piece) {
   run.lockout = Math.max(run.lockout, CLIP.lockout);
   run.flash = 1;
   run.shake = Math.max(run.shake, CLIP.shake);
-  boss.view.fov -= 6;
-  boss.view.pitch -= 5;
   bossHands.sputter = 1;
   bossSound('ram-impact-2', { level: 1 });
   bossSound('gate-slam-1', { level: 0.7 });
@@ -632,7 +635,7 @@ function clip(p: Piece) {
   const fx = current.fx;
   if (!fx) return;
   run.fx.push((clock) => {
-    doorSparks(p, fx, clock, 11, 3);
+    doorSparks(p, fx, clock, 11, 3, 0, -1);
     runPoint(boss.u + 1.5, place);
     fx.sparks.spawn(clock, place.x, place.y + 0.4, place.z, 0, 1, 0, 10, 10, 1);
     fx.arcs.spawn(clock, place.x, place.y + 1.2, place.z, 0, 1, 0, 6, 8, 0.6, 0.2);
@@ -703,7 +706,7 @@ function stepGates(dt: number, u: number) {
           if (g.fallT === 0 && g.scrape <= 0) {
             g.scrape = 0.07;
             const fx = current.fx;
-            if (fx) run.fx.push((clock) => doorSparks(p, fx, clock, 6, 2, -0.2));
+            if (fx) run.fx.push((clock) => doorSparks(p, fx, clock, 7, 2, 0, -1));
           }
           if (g.fallT === 0) {
             g.rise = Math.min(1, g.ct / CLIP.up);
@@ -740,6 +743,7 @@ function slam(p: Piece, level: number) {
   run.shake = Math.max(run.shake, 0.18 + 0.12 * level);
   // (The air it shoves: a lurch of the lens, and dust blown on past the rider.)
   boss.view.fov -= 3 * level;
+  run.dark = 1;
   const fx = current.fx;
   if (!fx) return;
   run.fx.push((clock) => {
@@ -1018,8 +1022,39 @@ function stepRun(dt: number, u: number) {
   else if (!spiral && (boss.look === SPIRAL_VIEW || boss.look === SPIRAL_VIEW_NARROW)) boss.look = null;
   stepGates(dt, u);
   clearAir(dt, u);
+  squeeze(dt, u);
   teachGate(dt, u);
   stepHalt(dt, u);
+}
+
+/** The view's lift to the door as it comes over, the shadow across the rider, the kick of a clip, and the dark that follows a slam. */
+function squeeze(dt: number, u: number) {
+  const view = boss.look === SPIRAL_VIEW || boss.look === SPIRAL_VIEW_NARROW ? boss.look : null;
+  const base = view === SPIRAL_VIEW_NARROW ? SPIRAL_BASE_NARROW : SPIRAL_BASE;
+  const speed = Math.max(ride.drive.speed, 10);
+  let w = 0;
+  let kick = 0;
+  let shade = 0;
+  if (run.state === 'ride') {
+    for (const g of run.gates) {
+      const t = (g.s - REACH - u) / speed;
+      if (t > SQUEEZE.lead || t < -SQUEEZE.after) continue;
+      const up = smoothstep(SQUEEZE.lead, SQUEEZE.full, t) * (1 - smoothstep(SQUEEZE.hold, -SQUEEZE.after, t));
+      const clipped = g.state === 'clipped' || (g.state === 'done' && g.contact === 'clip');
+      const hit = clipped ? Math.exp(-g.ct * 5) : 0;
+      w = Math.max(w, up * (1 - hit));
+      kick = Math.max(kick, hit);
+      // (Overhead: the door's two metres or so over the rider, a tenth of a second at speed.)
+      shade = Math.max(shade, SQUEEZE.shade * Math.exp(-(((t + 0.07) / 0.05) ** 2)));
+    }
+  }
+  run.dark = Math.max(0, run.dark - dt * 1.7);
+  boss.shade = Math.max(shade, SQUEEZE.dark * run.dark);
+  if (view) {
+    view.pitch = base.pitch - SQUEEZE.pitch * w + SQUEEZE.kick * kick;
+    view.fov = base.fov + SQUEEZE.fov * w - 8 * kick;
+    boss.lookRate = w > 0.002 || kick > 0.002 ? 10 : 2.2;
+  }
 }
 
 /** The air clears for a gate (boss.crisp): up from CRISP.lead s short of the door, back down a moment after it's passed, so what the rider has to read is sharp then and it's all murk and smear again after. */

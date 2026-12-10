@@ -288,7 +288,8 @@ export function updateLook() {
     look.fogNear *= 1 + 0.6 * boss.crisp;
     look.fogFar *= 1 + 0.9 * boss.crisp;
     look.hemi *= 1 + 0.35 * boss.crisp;
-    look.lightIntensity *= 1 + 0.25 * boss.crisp;
+    look.lightIntensity *= (1 + 0.25 * boss.crisp) * (1 - 0.8 * boss.shade);
+    look.hemi *= 1 - 0.7 * boss.shade;
     const turning = 1 + (0.45 - 0.45 * boss.cold) * Math.sin(boss.t * 6.5);
     look.lightIntensity *= turning;
     look.hemi *= turning;
