@@ -166,6 +166,7 @@ def check_pad(booth):
     y = read(booth, meta)
     steps = np.abs(np.diff(y, axis=0)).max()
     check("a held note folds without a jump at the wrap", "seam" not in meta["flags"] and np.abs(y[0] - y[-1]).max() <= steps, f"{meta['seam_db']} dB")
+    check("what was sounding before the start comes round from a beat back at most", meta["lead_s"] == round((int(B.pulse_frames("core")) // 960) * 0.02, 3), f"{meta['lead_s']} s")
     check("and is flagged: playing went on through the extra pass", "tail" in meta["flags"])
     second = booth.update("door", meta["take"], {"wrap": "pass2"})
     y2 = read(booth, second)
@@ -241,6 +242,10 @@ def check_audition(booth, meta):
     want = loop[rel % len(loop)] * np.float32(job.level) + take[rel % n] * np.float32(0.5 * B.MASTER)
     check("audition is loop + take at its gain, straight through the wrap", np.allclose(out[job.start + B.FADE : job.start + n + 20000], want, atol=1e-6))
     check("and stops to silence", not out[-400:].any())
+    booth.audition(meta["context"], None)
+    device.run(lambda: engine.frame > engine.job.start + 5000)
+    booth.set_output("virtual")
+    check("a stream reopening for another output drops what was playing on the old one's count", engine.job is None and booth.auditioning is None and engine.frame == 0)
 
 
 def check_send(booth, paths, first, second):
@@ -286,6 +291,7 @@ def check_server(booth):
     try:
         code, page = request(port, "/")
         check("the page is served", code == 200 and b"<title>" in page and b"/api/state" in page)
+        booth.device.run(lambda: booth.engine.zero_frames > B.RATE)
         code, body = request(port, "/api/state")
         state = json.loads(body)
         check("state says what the page needs", code == 200 and {"mode", "position", "meters", "clip", "silent", "version", "outputs", "latency_ms"} <= set(state), f"{sorted(state)}")

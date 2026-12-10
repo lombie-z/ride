@@ -276,14 +276,13 @@ class Engine:
         self.picks = list(picks)
         self.chans = [c - 1 for c in picks]
         self.finished = queue.SimpleQueue()
-        self.job = None
-        self.outgoing = None
         self.filing = False
         self.error = None
         self.reset(0.0, 0.0, True, "", "")
 
     def reset(self, lat_in, lat_out, same_clock, input_name, output_name):
-        """A stream has just opened: frames count from here."""
+        """A stream has just opened: frames count from here, so anything placed on the old count is dropped."""
+        self.job = self.outgoing = None
         self.frame = 0
         self.lat_in, self.lat_out = lat_in, lat_out
         self.same_clock = same_clock
@@ -406,7 +405,7 @@ def cut_take(raw, start, zone, times, wrap):
 
     fold   The pass that was played, as one piece of sound laid round the loop. What rang on past the loop point goes back
            over the take's beginning. What was already sounding at its start (a first note struck a little early, a pickup)
-           goes under its end, from where it began, behind a 12 ms fade. So nothing on the downbeat is faded, an early
+           goes under its end, from where it began or a beat back at most, behind a 12 ms fade. So nothing on the downbeat is faded, an early
            attack is kept whole, and the wrap is the recording itself.
     pass2  The pass after it, when the part was played twice: tails are in it already, and audio_tools.make_loop
            crossfades its end into what came before it.
@@ -431,7 +430,9 @@ def cut_take(raw, start, zone, times, wrap):
     y = raw[start : start + n].astype(np.float32)
     quiet = max(float(np.abs(y).max()) * 10 ** (RING_BELOW_PEAK_DB / 20), RING_FLOOR)
 
-    lead = min(find_lead(raw[:start], quiet), start - f)
+    # No further back than a beat: enough for an early attack or a grace note, without bringing round a whole bar of
+    # something left ringing from before the count-in.
+    lead = min(find_lead(raw[max(0, start - round(pulse_frames(zone))) : start], quiet), start - f)
     before = raw[start - lead - f : start].astype(np.float32)
     before[:f] *= np.linspace(0, 1, f, endpoint=False, dtype=np.float32)[:, None]
     y[n - lead - f :] += before
@@ -484,13 +485,13 @@ class Virtual:
         self.output = [] if keep_output else None
         self.running = False
         self.name = "virtual"
-        engine.reset(lat_in / RATE, lat_out / RATE, True, "virtual", "virtual")
+        self.open()
 
     def outputs(self):
         return [self.name]
 
     def open(self, output=None):
-        return None
+        self.engine.reset(self.lat_in / RATE, self.lat_out / RATE, True, self.name, self.name)
 
     def close(self):
         self.running = False
@@ -839,7 +840,14 @@ class Booth:
             raise RuntimeError("busy")
         if name not in self.device.outputs():
             raise RuntimeError(f"no output {name!r}")
-        self.device.open(name)
+        previous = self.engine.output_name
+        self.auditioning = None
+        try:
+            self.device.open(name)
+        except Exception:
+            # The old stream was closed to try this one: without it there'd be no meters and no clock.
+            self.device.open(previous)
+            raise
         self.config["output"] = name
         self.save_config()
 
@@ -1099,7 +1107,7 @@ def main():
                     raise
                 print(f"{e}\nThe output saved last time isn't there: using the default.", file=sys.stderr)
                 device.open()
-    except RuntimeError as e:
+    except Exception as e:  # noqa: BLE001  PortAudio's errors aren't RuntimeErrors; either way it's one line, not a traceback
         sys.exit(str(e))
     server = serve(booth, a.port)
     print(f"booth: http://localhost:{a.port}   in {engine.input_name} {picks}   out {engine.output_name}   "

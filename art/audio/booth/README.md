@@ -58,7 +58,7 @@ A take is 1, 2 or 4 times its loop. Its length in frames is `round(times * secon
 1. One bar of click at the zone's tempo. The desert's is seven eighths, accented 4 + 3.
 2. The loop plays for the take's length, then one pass more. Everything coming in is recorded, from the first click to a little after the loop stops.
 3. The take is cut from that recording and wrapped so it loops:
-   - **Fold** (the default): the pass that was played, laid round the loop as one piece of sound. What rang on past the loop point goes back over the take's start, up to where it has died away 60 dB. What was already sounding at the start (a first note struck a little early, a pickup played in the count-in) goes under the take's end, from where it began, behind a 12 ms fade. Nothing on the downbeat is faded.
+   - **Fold** (the default): the pass that was played, laid round the loop as one piece of sound. What rang on past the loop point goes back over the take's start, up to where it has died away 60 dB. What was already sounding at the start (a first note struck a little early, a pickup played in the count-in) goes under the take's end, from where it began or a beat back at most, behind a 12 ms fade. Nothing on the downbeat is faded.
    - **Pass 2** (takes one loop long): the pass after it, for a part played twice through. Its end is crossfaded over 12 ms into what came before it, as `audio_tools.py loop` does.
 
 The whole recording is kept as `take-NNN.raw.wav`, so a take can be cut again with another nudge or the other wrap.
