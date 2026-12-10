@@ -346,7 +346,7 @@ function takeRow(t) {
   const stats = el('div', 'stats');
   if (t.partial) stats.append(el('div', '', 'PARTIAL'));
   else {
-    stats.append(el('div', '', `PK ${dbText(t.peak_db)}`), el('div', '', `LUFS ${dbText(t.lufs)}`), el('div', '', `${t.times}X · TAIL ${t.tail_s.toFixed(1)}`));
+    stats.append(el('div', '', `PK ${dbText(t.peak_db)}`), el('div', '', `LUFS ${dbText(t.lufs)}`), el('div', '', `${t.times}X · TAIL ${t.tail_s.toFixed(1)}${t.lead_s ? ` · LEAD ${t.lead_s.toFixed(2)}` : ''}`));
     const flags = el('div', 'flags');
     for (const f of t.flags) flags.append(el('span', `flag${f === 'tail' || f === 'seam' ? ' soft' : ''}`, f));
     if (t.flags.length) stats.append(flags);

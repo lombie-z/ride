@@ -46,9 +46,10 @@ PREROLL = 2 * RATE
 FADE = 480
 XFADE = 0.012
 NUDGE_LIMIT_MS = 250.0
-TAIL_BELOW_PEAK_DB = -60.0
-# About -90 dBFS: under this it's the input's own noise, whatever the take's peak.
-TAIL_FLOOR = 3.2e-5
+# What counts as the take still sounding, past its end or before its start: within 60 dB of its peak, and over about
+# -90 dBFS, under which it's the input's own noise whatever the peak.
+RING_BELOW_PEAK_DB = -60.0
+RING_FLOOR = 3.2e-5
 CLIP = 0.999
 
 # beats and bpm as lib/music.ts TRACKS writes each loop's seconds (the selfcheck compares them); pulses is what the click
@@ -373,26 +374,40 @@ class Engine:
             job.stop(self.frame)
 
 
-def find_tail(after, peak):
-    """How many frames after the loop point are still the take ringing: up to where it stays 60 dB under the take's peak."""
+def hop_levels(x):
+    """RMS in 20 ms hops, and the hop's length."""
     hop = RATE // 50
-    blocks = after.shape[0] // hop
-    if not blocks or peak <= 0:
-        return 0
-    level = np.sqrt(np.mean(after[: blocks * hop].reshape(blocks, hop, -1).astype(np.float64) ** 2, axis=(1, 2)))
-    quiet = level < max(peak * 10 ** (TAIL_BELOW_PEAK_DB / 20), TAIL_FLOOR)
+    hops = x.shape[0] // hop
+    return np.sqrt(np.mean(x[: hops * hop].reshape(hops, hop, -1).astype(np.float64) ** 2, axis=(1, 2))), hop
+
+
+def find_tail(after, quiet):
+    """How many frames after the loop point are still the take ringing: up to where it stays under `quiet` for a quarter of a second."""
+    level, hop = hop_levels(after)
     hold = 12
-    for i in range(blocks - hold + 1):
-        if quiet[i : i + hold].all():
+    for i in range(len(level) - hold + 1):
+        if (level[i : i + hold] < quiet).all():
             return min(after.shape[0], (i + 2) * hop)
-    return after.shape[0]
+    return after.shape[0] if len(level) else 0
+
+
+def find_lead(before, quiet):
+    """How many frames before the loop's start belong to what's sounding at it, an early attack or a pickup: back to where it was quiet."""
+    hop = RATE // 50
+    level, _ = hop_levels(before[before.shape[0] % hop :])
+    loud = 0
+    while loud < len(level) and level[len(level) - 1 - loud] >= quiet:
+        loud += 1
+    return loud * hop
 
 
 def cut_take(raw, start, zone, times, wrap):
     """The take's frames out of a raw recording, wrapped so it loops. `start` is the raw frame that sat on the loop's frame 0.
 
-    fold   The pass that was played, with what rang on past the loop point laid back over its beginning, and the 12 ms
-           before its start faded in under its end. Nothing on the downbeat is faded, and the wrap is the recording itself.
+    fold   The pass that was played, as one piece of sound laid round the loop. What rang on past the loop point goes back
+           over the take's beginning. What was already sounding at its start (a first note struck a little early, a pickup)
+           goes under its end, from where it began, behind a 12 ms fade. So nothing on the downbeat is faded, an early
+           attack is kept whole, and the wrap is the recording itself.
     pass2  The pass after it, when the part was played twice: tails are in it already, and audio_tools.make_loop
            crossfades its end into what came before it.
     Returns the frames and what was done.
@@ -408,21 +423,27 @@ def cut_take(raw, start, zone, times, wrap):
         y = A.make_loop(raw, RATE, z["bpm"], z["beats"] * times, (start + n) / RATE, xfade=XFADE)
         if y.shape[0] != n:
             raise RuntimeError(f"make_loop cut {y.shape[0]} frames, wanted {n}")
-        return y.astype(np.float32), {"tail_frames": 0, "tail_full": False}
+        return y.astype(np.float32), {"tail_frames": 0, "tail_full": False, "lead_frames": 0}
     if wrap != "fold":
         raise RuntimeError(f"unknown wrap {wrap!r}")
     if start + n > raw.shape[0]:
         raise RuntimeError("the recording stops before the take's end")
     y = raw[start : start + n].astype(np.float32)
-    y[n - f :] += raw[start - f : start] * np.linspace(0, 1, f, endpoint=False, dtype=np.float32)[:, None]
+    quiet = max(float(np.abs(y).max()) * 10 ** (RING_BELOW_PEAK_DB / 20), RING_FLOOR)
+
+    lead = min(find_lead(raw[:start], quiet), start - f)
+    before = raw[start - lead - f : start].astype(np.float32)
+    before[:f] *= np.linspace(0, 1, f, endpoint=False, dtype=np.float32)[:, None]
+    y[n - lead - f :] += before
+
     room = min(raw.shape[0] - (start + n), n, FRAMES[zone][1])
-    tail = max(find_tail(raw[start + n : start + n + room], float(np.abs(raw[start : start + n]).max())), min(f, room))
+    tail = max(find_tail(raw[start + n : start + n + room], quiet), min(f, room))
     if tail:
         ring = raw[start + n : start + n + tail].astype(np.float32)
         out = min(tail, RATE // 4)
         ring[tail - out :] *= np.linspace(1, 0, out, endpoint=False, dtype=np.float32)[:, None]
         y[:tail] += ring
-    return y, {"tail_frames": int(tail), "tail_full": bool(room > RATE and tail >= room)}
+    return y, {"tail_frames": int(tail), "tail_full": bool(room > RATE and tail >= room), "lead_frames": int(lead)}
 
 
 class Synthetic:
@@ -717,7 +738,7 @@ class Booth:
         if not meta["raw"]["same_clock"]:
             flags.append("clock")
         meta.update({
-            "cut_start": int(start), "tail_s": round(how["tail_frames"] / RATE, 3), "peak_db": m["sample_peak_db"],
+            "cut_start": int(start), "tail_s": round(how["tail_frames"] / RATE, 3), "lead_s": round(how["lead_frames"] / RATE, 3), "peak_db": m["sample_peak_db"],
             "true_peak_db": m["true_peak_db"], "lufs": m["lufs"], "seam_db": seam["jump_vs_p99_9_db"], "flags": flags,
             "cut_when": time.strftime("%Y-%m-%dT%H:%M:%S"),
         })
