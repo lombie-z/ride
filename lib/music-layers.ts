@@ -288,8 +288,8 @@ export function updateLayers(dt: number) {
     else if (layer.kind === 'boss') amount = layer.phase === fight ? 1 : 0;
     layer.amount = amount;
 
-    // Loaded with its zone's piece, a part of the boss's from the part before; let go once that's behind (a zone left, a part done).
-    const near = layer.kind === 'boss' ? layer.phase >= fight && layer.phase <= fight + 1 : layer.zone >= ride.zone - 1;
+    // Loaded with its zone's piece, a part of the boss's from the part before; let go once that's behind (a zone left, a part done, the lab and the doors by the boss).
+    const near = layer.kind === 'boss' ? layer.phase >= fight && layer.phase <= fight + 1 : layer.zone >= ride.zone - 1 && (kind.held || fight < 0);
     if (near && !layer.buffer && !layer.loading && !layer.failed && (voice.buffer || voice.loading)) load(ctx, layer);
     if (!near && layer.buffer && !layer.source) layer.buffer = null;
 
