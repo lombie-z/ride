@@ -32,8 +32,6 @@ export const DECK = 8;
 /** The gap's width and how far the door's foot slab reaches either way along the road (m). */
 const GAP = 4.8;
 const FOOT_X = 0.88;
-/** The bike's nose, ahead of the eye (m): boss-run.tsx's REACH, which is what `m` is measured from. */
-const REACH_AHEAD = 2.5;
 
 /** What each gate is like. `dread` 0 to 1 down the run: the light thins and breaks up, the strobes quicken, the beacon spins faster. `slot`: the light through the gap; `edge`: the door's hazard flash. */
 type Mood = { slot: [number, number, number]; gain: number; spin: number; strobe: number; flicker: number; pool: number; edge: [number, number, number] };
@@ -163,7 +161,6 @@ function makeTextures() {
   });
   return { slot, streak, pool, chevrons, hazard, dot, beam };
 }
-type Textures = ReturnType<typeof makeTextures>;
 
 const light = (map: Texture, extra: Partial<ConstructorParameters<typeof MeshBasicMaterial>[0]> = {}) =>
   new MeshBasicMaterial({ map, transparent: true, blending: AdditiveBlending, depthWrite: false, fog: false, toneMapped: false, side: DoubleSide, ...extra });
@@ -244,7 +241,7 @@ export function makeGateRigs() {
    * One gate's: `rest` is the door's matrix at rest (the gate's frame, its origin on the door's centre), `door` the door's mesh, `line` the road's line, `at` the gate's place on it (u).
    * Its pieces are added to the door's parent and the door itself.
    */
-  function makeRig(i: number, door: Mesh, rest: Matrix4, line: Line, at: number, hang: number, clear: number, shut: number): Rig {
+  function makeRig(i: number, door: Mesh, rest: Matrix4, line: Line, at: number, hang: number, clear: number, shut: number, reach: number): Rig {
     const mood = MOODS[Math.min(i, MOODS.length - 1)];
     const parent = door.parent as Object3D;
     const root = new Group();
@@ -291,7 +288,7 @@ export function makeGateRigs() {
     chevTex.needsUpdate = true;
     own(chevTex);
     const chevMat = own(light(chevTex, { color: new Color(0), vertexColors: true, depthTest: false }));
-    const chevGeo = own(roadStrip(line, at - 38, at - 3, () => GAP, 3.4, 0.2));
+    const chevGeo = own(roadStrip(line, at - 70, at - 3, () => GAP, 3.4, 0.2));
     const chevrons = place(new Mesh(chevGeo, chevMat));
     chevrons.renderOrder = 3;
     parent.add(chevrons);
@@ -358,7 +355,7 @@ export function makeGateRigs() {
     const edgeNow = new Color();
     const rig: Rig = {
       update(clock, g, m, closeness) {
-        const near = m > -2 && m < mood.pool + 120;
+        const near = m > -9 && m < mood.pool + 120;
         root.visible = near;
         poolMesh.visible = near;
         chevrons.visible = near;
@@ -374,13 +371,15 @@ export function makeGateRigs() {
 
         // The slot: steady while it waits, brightening as it narrows, gone with the slam.
         // (Held in as it fills the view: it's the shape to see, not a flash to be blinded by.)
-        const k = shutNow ? 0 : mood.gain * (0.75 + 0.9 * danger) * flick * (0.45 + 0.55 * Math.min(1, open * 1.4)) * (0.3 + 0.7 * ease(2, 26, m));
+        const k = shutNow
+          ? 0
+          : mood.gain * (0.75 + 0.9 * danger) * flick * (0.45 + 0.55 * Math.min(1, open * 1.4)) * (0.12 + 0.88 * ease(3, 28, m)) * ease(-0.5, 2.5, m);
         out.setRGB(mood.slot[0] * k, mood.slot[1] * k, mood.slot[2] * k);
         slotMat.color.copy(out);
         glareMat.color.copy(out).multiplyScalar(0.28);
         poolMat.color.copy(out).multiplyScalar(0.55 * (0.5 + 0.5 * open) * ease(4, 30, m));
-        trim(poolGeo, at - length, at - 1.4, at - REACH_AHEAD - m + 8);
-        trim(chevGeo, at - 38, at - 3, at - REACH_AHEAD - m + 8);
+        trim(poolGeo, at - length, at - 1.4, at - reach - m + 8);
+        trim(chevGeo, at - 70, at - 3, at - reach - m + 8);
         // The chevrons: yellow, a run of them toward the gap, dimmer once it starts (the light's the thing then).
         const run = (clock * 3.2) % 1;
         chevTex.offset.y = -run;

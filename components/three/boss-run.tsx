@@ -78,6 +78,8 @@ const BENCH = { start: 0.12, seconds: 1.0, shift: 7.5 };
 /** How hard it stops for the armoury (m/s²), rather than the doors' long last creep. */
 const HALT = 13;
 const SPIRAL_VIEW: BossView = { look: 15, fov: 84, pitch: 6.5 };
+/** On a tall, narrow screen the bend's gate would sit off its left edge: it looks further into the bend. */
+const SPIRAL_VIEW_NARROW: BossView = { look: 28, fov: 84, pitch: 6.5 };
 /** How long the weapons are held out before it takes them for you (s). */
 const AUTO_TAKE = 4.5;
 const SHUTTER = { rise: 8, seconds: 1, after: 0.4 };
@@ -135,6 +137,8 @@ type Gate = {
   fallT: number;
   /** `tt` and `ct` the last frame, for the moments passed. */
   was: number;
+  /** Seconds to the next scrape of sparks while it grinds. */
+  scrape: number;
 };
 
 const newGate = (i: number, s: number): Gate => {
@@ -158,6 +162,7 @@ const newGate = (i: number, s: number): Gate => {
     rise: 0,
     fallT: 0,
     was: 0,
+    scrape: 0,
   };
 };
 
@@ -387,7 +392,7 @@ function gatherPieces(): Pieces | null {
     door.matrix.copy(p.doorRest);
     src.mesh.parent?.add(door);
     p.door = door;
-    p.rig = rigs.make(p.gate.i, door, p.doorRest, { at: runPoint }, p.event.s, HANG, CLEAR_DEPTH, LONG_TRAVEL);
+    p.rig = rigs.make(p.gate.i, door, p.doorRest, { at: runPoint }, p.event.s, HANG, CLEAR_DEPTH, LONG_TRAVEL, REACH);
   }
   const kerb = bossGroup('Run')?.getObjectByName('City5alarm_kerb_platei') ?? null;
   const bench = armoury.getObjectByName('City5armoury_benchi') ?? null;
@@ -595,6 +600,7 @@ function doorSparks(p: Piece, fx: Fx, clock: number, size: number, n = 3, lift =
 function cleanPass(p: Piece) {
   run.shake = Math.max(run.shake, 0.3);
   boss.view.fov += 5;
+  boss.view.pitch += 3.5;
   bossHands.sputter = 1;
   bossSound('boost-sparks-2', { level: 0.8 });
   bossSound('arc-crack', { level: 0.5 });
@@ -618,6 +624,7 @@ function clip(p: Piece) {
   run.flash = 1;
   run.shake = Math.max(run.shake, CLIP.shake);
   boss.view.fov -= 6;
+  boss.view.pitch -= 5;
   bossHands.sputter = 1;
   bossSound('ram-impact-2', { level: 1 });
   bossSound('gate-slam-1', { level: 0.7 });
@@ -691,6 +698,13 @@ function stepGates(dt: number, u: number) {
         } else {
           // Kicked back up, held while the bike grinds under it, then down behind it, hard.
           g.ct += dt;
+          // The door's edge scrapes along the bike as it grinds under: a stream of sparks off its foot.
+          g.scrape -= dt;
+          if (g.fallT === 0 && g.scrape <= 0) {
+            g.scrape = 0.07;
+            const fx = current.fx;
+            if (fx) run.fx.push((clock) => doorSparks(p, fx, clock, 6, 2, -0.2));
+          }
           if (g.fallT === 0) {
             g.rise = Math.min(1, g.ct / CLIP.up);
             g.depth = g.at - CLIP.rebound * (1 - (1 - g.rise) ** 2);
@@ -724,9 +738,15 @@ function stepGates(dt: number, u: number) {
 function slam(p: Piece, level: number) {
   bossSound(pick('gate-slam', 3), { level });
   run.shake = Math.max(run.shake, 0.18 + 0.12 * level);
+  // (The air it shoves: a lurch of the lens, and dust blown on past the rider.)
+  boss.view.fov -= 3 * level;
   const fx = current.fx;
   if (!fx) return;
   run.fx.push((clock) => {
+    for (const ahead of [-3, 4]) {
+      runPoint(boss.u + ahead, place);
+      fx.dust.spawn(clock, place.x, place.y + 0.2, place.z, 0, 1, 0, 7, 9, 0.5);
+    }
     gateSlam(p, fx, clock);
     if (level >= 1) doorSparks(p, fx, clock, 8.5, 3);
   });
@@ -993,8 +1013,9 @@ function stepRun(dt: number, u: number) {
   }
   // Down the spiral it looks a little into the bend, as the concept and the blockout's stills do, or the gates come in off the frame's edge.
   const spiral = u > s_helix0 - 10 && u < s_helix1 - 25;
-  if (spiral && !boss.look) boss.look = SPIRAL_VIEW;
-  else if (!spiral && boss.look === SPIRAL_VIEW) boss.look = null;
+  const view = typeof window !== 'undefined' && window.innerWidth < window.innerHeight * 0.8 ? SPIRAL_VIEW_NARROW : SPIRAL_VIEW;
+  if (spiral && (!boss.look || boss.look === SPIRAL_VIEW || boss.look === SPIRAL_VIEW_NARROW)) boss.look = view;
+  else if (!spiral && (boss.look === SPIRAL_VIEW || boss.look === SPIRAL_VIEW_NARROW)) boss.look = null;
   stepGates(dt, u);
   clearAir(dt, u);
   teachGate(dt, u);
@@ -1323,7 +1344,11 @@ export function BossRun() {
     }
     if (!current.pieces && moving && ring.ready) {
       current.pieces = gatherPieces();
-      if (current.pieces) current.lamps = dressRun(gl);
+      if (current.pieces) {
+        current.lamps = dressRun(gl);
+        // (The rigs' materials, while they're all still shown: their first draw's not to stall the approach to a gate.)
+        precompile(gl, current.pieces.group, camera, world).catch(() => {});
+      }
     }
     const pieces = current.pieces;
     if (current.dirty && pieces) {
