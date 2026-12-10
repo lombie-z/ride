@@ -59,6 +59,8 @@ const GATE_BEATS: { drop: number; late: number }[] = [
 ];
 /** Depth of the door's foot (m below where it hangs; the deck's 8) at which it hits a rider: the bike and rider stand about 2 m, so 2.4 m clear. */
 const CLEAR_DEPTH = 5.6;
+/** A press this long (s) before a door starts still counts for it: a thumb's a little eager. */
+const EARLY_GRACE = 0.35;
 /** How far down the door hangs while it waits (m): low enough that its foot's in the frame as it comes, not out of the top of it. */
 const HANG = 2.5;
 /** The bike's nose, ahead of the eye (m): the door's checked there. */
@@ -122,6 +124,8 @@ type Gate = {
   atT: number;
   /** `tt` when a press was made in its window, -1 if none; a press made before the door started. */
   press: number;
+  /** Seconds the door still hangs before it starts down: an early press's grace. */
+  hold: number;
   early: boolean;
   ct: number;
   rise: number;
@@ -145,6 +149,7 @@ const newGate = (i: number, s: number): Gate => {
     at: 0,
     atT: 0,
     press: -1,
+    hold: 0,
     early: false,
     ct: 0,
     rise: 0,
@@ -158,6 +163,7 @@ const run = {
   t: 0,
   jumpLeft: 0,
   lockout: 0,
+  earlyAt: -1e9,
   idle: 0,
   /** Seconds since the exit shutter went, -1 before. */
   blown: -1,
@@ -188,6 +194,7 @@ function resetRun() {
     t: 0,
     jumpLeft: 0,
     lockout: 0,
+    earlyAt: -1e9,
     idle: 2,
     blown: -1,
     shake: 0,
@@ -640,6 +647,12 @@ function stepGates(dt: number, u: number) {
         g.tt = 0;
         g.was = 0;
         g.depth = HANG;
+        // (Pressed a moment too soon: it still counts. The door hangs that much longer before it comes, which is what the lurch would have bought.)
+        if (performance.now() - run.earlyAt < EARLY_GRACE * 1000) {
+          g.hold = g.late + 0.1;
+          g.press = 0;
+          run.taught = true;
+        }
         bossSound(pick('hydraulic-hiss', 2), { level: 0.7 });
         const fx = current.fx;
         if (fx) run.fx.push((clock) => gateVent(p, fx, clock));
@@ -648,7 +661,8 @@ function stepGates(dt: number, u: number) {
       case 'closing':
       case 'clipped': {
         g.was = g.tt;
-        g.tt += dt;
+        if (g.hold > 0) g.hold -= dt;
+        else g.tt += dt;
         if (g.state === 'closing') {
           g.depth = HANG + ((LONG_TRAVEL - HANG) * fall(g.tt, 0, g.drop, 0.25)[0]) / LONG_TRAVEL;
           if (!g.contact && u >= near) {
@@ -726,7 +740,10 @@ function pressBoost() {
   if (gate?.state === 'closing') {
     gate.press = gate.tt;
     run.taught = true;
-  } else if (gate) gate.early = true;
+  } else if (gate) {
+    gate.early = true;
+    run.earlyAt = performance.now();
+  }
   const u = boss.u;
   const { s_helix0, s_helix1 } = ring.run.marks;
   const onSpiral = u > s_helix0 && u < s_helix1 - 15;
