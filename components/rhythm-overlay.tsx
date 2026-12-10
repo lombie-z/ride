@@ -25,7 +25,8 @@ const BARS = 66;
 function point(i: number, w: number, h: number) {
   const R = Math.min(w * 0.3, h * 0.25);
   const [ux, uy] = (rhythm.run ?? SIGILS[rhythm.sigil]).points[i];
-  const edge = w / 2 - Math.min(w, h) * 0.11;
+  // (How near the view's side a circle's centre may be. Under a finger, on a narrow view, further in: the ring round it is wider than the circle, and was cut by the side.)
+  const edge = w / 2 - Math.min(w, h) * (fingerPoints() ? 0.2 : 0.11);
   // Round something on the view (the boss's shield): kept on it, clear of the bars above and the bike below.
   const round = rhythm.run?.at?.();
   if (round) {
