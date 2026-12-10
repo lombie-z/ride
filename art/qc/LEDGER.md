@@ -100,3 +100,15 @@ States: open, fixed (commit), raised (the user's call: it changes feel or diffic
 - open, top: the phone-profile bot run stalls in stage two's shots (`two:fire` for nine minutes, armour never falling). Not yet known whether it's a real touch fault (the three circles stood round him not being tappable, or the run not starting) or the dev server's reloads (305 in that run, from files written under art/qc/out) taking lib/rhythm.ts's state. Desktop passes. Check first: `python3.14 art/qc/play.py --start '?boss=two' --touch --w 390 --h 844` with nothing else writing in the project.
 - open: a production build in a scratch copy stopped with exit 1 on a Next.js security-advisory notice (it recommends `next upgrade`); whether Vercel's build passes wasn't known at the push.
 - not done: the Safari-engine run, the earlier-zones review (recordings are in art/qc/out/tour-*, no report), the shield-formed beat, the bead palette question, the iOS long-press fix checked on a real phone.
+
+## The zones before the boss (reviewer, from the tour recordings on boss-v1; frames in ../ride-qc-out/review-zones/)
+
+- with LOAD: the landing on a phone: the loading still motionless for ~32 s, frame spikes of 20.9 s and 7.1 s; on desktop a blank cream frame, then two pale rectangles that don't match behind the planter; the words read "CROWING THE BIOME"; favicon.ico is a 404; the ticket's "SCROLL TO ENTER" over its struck line.
+- with FLOOR: the core's plaza (s ~11924): a near-black mirror floor before the orb's platform, a white diagonal bar across it, the platform a dark slab.
+- open, SURE: the map terminal on a phone is wider than the screen: its title cut ("/CHROME", the "02/" off the edge), its right edge clipped, the red NO SIGNAL box over the map (tour-*-phone/shots/*-map-full.png).
+- open, LIKELY: green to chrome join (76 to 79 s of the green run): the right side blends over 3 s, the left canyon wall is swapped in one frame for a flat pink sky.
+- open, LIKELY: chrome, a thin spire in the road's centre with chequered striping on the approach (38 to 40 s).
+- open, LIKELY: "Ride on" on a phone logged off the left edge (x -30) in green and chrome, off the right in desert and hive; desktop Pause and Boost logged below the view in hive, chrome, desert. Not seen in a frame yet.
+- to check: the core's entry is a 6 s still then a one-frame cut, with a 4.7 s hitch (may be the start link's own jump); core-b 68 to 100 s nearly black, camera on the floor at 72 to 78 s; the ghost boost shows no floor for 25 s; desert 7.3 s hitch at s 6453; 30 s waits at the core's doors while the memory game runs.
+- raised: the surge's flares fill the view to flat colour (green 90 to 102 s, chrome 20 to 48 s); chrome 52 to 60 s and desert 64 to 94 s with nothing changing.
+- best, leave alone: the green city's landing and the fall through the clouds; the hive's heart and eyes; the core's lab corridor.
