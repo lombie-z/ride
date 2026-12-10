@@ -15,6 +15,8 @@ const ARC = { reach: 10, reachTouch: 16, jump: 20, links: 4, boil: 3.6, heat: 0.
 
 /** A bead's radius as it starts, the largest a pool gets, how near him it's taken, how long the shield takes to come clean. */
 const BEAD = { min: 2.2, max: 3.8, pool: 7.5, takenAt: 8 };
+/** The view's bottom right corner, where the sound and way-off buttons are (components/ride-button.tsx), CSS px: no bead comes in there or drifts through, as a press on one there would press a button. */
+const CORNER = { w: 132, h: 84, push: 90 };
 /** The share of a round's metal that makes a whole shield. */
 const WHOLE = 0.5;
 const SETTLE = 0.9;
@@ -247,8 +249,9 @@ export function updateMetal(dt: number, w: number, h: number, pointer: { x: numb
         r: BEAD.min + Math.random() * (BEAD.max - BEAD.min),
         vx: 0,
         vy: 0,
-        x: side === 0 ? -3 : side === 1 ? W + 3 : Math.random() * W,
-        y: side === 2 ? -3 : side === 3 ? H + 3 : Math.random() * H,
+        // (From an edge, but not from the buttons' corner.)
+        x: side === 0 ? -3 : side === 1 ? W + 3 : Math.random() * (W - (side === 3 ? CORNER.w / unit : 0)),
+        y: side === 2 ? -3 : side === 3 ? H + 3 : Math.random() * (H - (side === 1 ? CORNER.h / unit : 0)),
         // (A while on the glass, pooling, before he has it.)
         free: 0.9 + Math.random() * 1.6,
         w: Math.random() * 6.28,
@@ -266,6 +269,11 @@ export function updateMetal(dt: number, w: number, h: number, pointer: { x: numb
       const pull = b.free > 0 || !seen ? 5 : (22 + 70 * Math.max(0, 1 - d / 60) + 4 * metal.t) * row.pull;
       b.vx += (tx / d) * pull * dt + Math.sin(metal.t * 2 + b.w) * 14 * dt;
       b.vy += (ty / d) * pull * dt + Math.cos(metal.t * 1.7 + b.w) * 14 * dt;
+      // (Out of the buttons' corner, should the wander take one there.)
+      if (b.x + b.r > W - CORNER.w / unit && b.y + b.r > H - CORNER.h / unit) {
+        b.vx -= CORNER.push * dt;
+        b.vy -= CORNER.push * dt;
+      }
       const drag = Math.exp(-dt * 1.5);
       b.vx *= drag;
       b.vy *= drag;

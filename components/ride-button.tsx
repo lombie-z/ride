@@ -21,8 +21,9 @@ import { releaseTrace, startTrace, trace } from '@/lib/trace';
 // the way off is the small button by the sound button, two presses (ride.request.back); the map has only the way on.
 /** The boost button's feature in the zone the bike's in. */
 const feature = () => featureHere();
-/** How long the boss's way off waits for its second press (ms). */
+/** How long the way off waits for its second press (ms), and how long a press on it can be held and still be a tap. */
 const LEAVE_ARMED = 3000;
+const LEAVE_TAP = 350;
 
 export function RideButton() {
   const button = useRef<HTMLButtonElement>(null);
@@ -31,19 +32,25 @@ export function RideButton() {
   const onButton = useRef<HTMLButtonElement>(null);
   const [mounted, setMounted] = useState(false);
   const [muted, setMuted] = useState(false);
-  // The way off, the whole ride (the map has no way back): a second press within LEAVE_ARMED does it, as a slip's easy.
+  // The way off, the whole ride (the map has no way back): a tap on the button asks, and a tap on what it asks, beside it
+  // and within LEAVE_ARMED, does it. (Two presses on the one spot did, and a bead under it took a rider out of the fight.)
   const [fighting, setFighting] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const leavingTimer = useRef(0);
-  const pressLeave = () => {
+  // (Only a tap counts on either: a finger held or dragged there is playing, the fight's games being all holds and drags.)
+  const leaveDown = useRef(0);
+  const tapped = (e: { detail: number }) => e.detail === 0 || performance.now() - leaveDown.current < LEAVE_TAP;
+  const armLeave = (e: { detail: number }) => {
     clearTimeout(leavingTimer.current);
-    if (leaving) {
-      setLeaving(false);
-      ride.request.back = true;
-      return;
-    }
+    if (leaving || !tapped(e)) return setLeaving(false);
     setLeaving(true);
     leavingTimer.current = window.setTimeout(() => setLeaving(false), LEAVE_ARMED);
+  };
+  const leave = (e: { detail: number }) => {
+    if (!tapped(e)) return;
+    clearTimeout(leavingTimer.current);
+    setLeaving(false);
+    ride.request.back = true;
   };
   useEffect(() => () => clearTimeout(leavingTimer.current), []);
   // (What was remembered: read once on the client, so the first render matches the server's.)
@@ -342,29 +349,47 @@ export function RideButton() {
           </svg>
         </button>
       )}
-      {/* The way off, in the corner by the sound: quiet, and two presses. */}
+      {/* The way off, in the corner by the sound: quiet, a tap to ask and a tap beside it to go. */}
       {fighting && (
-        <button
-          type="button"
-          aria-label={leaving ? 'Press again to get off the bike' : 'Get off the bike'}
-          onClick={pressLeave}
-          className={`pointer-events-auto absolute right-16 bottom-4 flex h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-full bg-black/55 px-2.5 font-mono text-[#9dff7a] text-xs outline-none backdrop-blur-sm transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#7dff6a] ${leaving ? 'opacity-100' : 'opacity-55'}`}
-        >
-          {leaving && <span>GET OFF?</span>}
-          <svg
-            viewBox="0 0 24 24"
-            width="20"
-            height="20"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+        <div className="pointer-events-none absolute right-16 bottom-4 flex h-11 items-center gap-1.5 font-mono text-[#9dff7a] text-xs">
+          {leaving && (
+            <button
+              type="button"
+              aria-label="Get off the bike"
+              onPointerDown={() => {
+                leaveDown.current = performance.now();
+              }}
+              onClick={leave}
+              className="pointer-events-auto flex h-11 cursor-pointer items-center rounded-full bg-black/70 px-3.5 outline-none backdrop-blur-sm focus-visible:ring-2 focus-visible:ring-[#7dff6a]"
+            >
+              GET OFF?
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={leaving ? 'Stay on the bike' : 'Get off the bike'}
+            aria-expanded={leaving}
+            onPointerDown={() => {
+              leaveDown.current = performance.now();
+            }}
+            onClick={armLeave}
+            className={`pointer-events-auto flex h-11 w-11 cursor-pointer items-center justify-center rounded-full bg-black/55 outline-none backdrop-blur-sm transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-[#7dff6a] ${leaving ? 'opacity-100' : 'opacity-55'}`}
           >
-            <path d="M13 4H6v16h7M10 12h10M16.5 8.5 20 12l-3.5 3.5" />
-          </svg>
-        </button>
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M13 4H6v16h7M10 12h10M16.5 8.5 20 12l-3.5 3.5" />
+            </svg>
+          </button>
+        </div>
       )}
       {/* Over the map's way-on chip, at its foot: ride on. (The place itself has the same, below.) */}
       <button
