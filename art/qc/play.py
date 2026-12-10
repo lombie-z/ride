@@ -2,7 +2,7 @@
 usage: play.py [--name run1] [--lose one,two,three] [--skill .85] [--start ?at=core] [--w 1280 --h 720] [--max 1500] [--leave PHASE]"""
 import argparse, json, os, random, sys, time
 from playwright.sync_api import sync_playwright
-from browser import close_context, open_context
+from browser import OUT_ROOT, close_context, open_context
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap = argparse.ArgumentParser()
@@ -18,7 +18,7 @@ ap.add_argument('--leave', default='')
 ap.add_argument('--sloppy', action='store_true')
 ap.add_argument('--webkit', action='store_true', help="Safari's engine (mouse only: no CDP, so no touch or throttle)")
 ap.add_argument('--video', action='store_true', help='record the whole run to OUT/video.webm')
-ap.add_argument('--out', default='', help='where shots and logs go (default art/qc/out/NAME)')
+ap.add_argument('--out', default='', help='where shots and logs go (default ../ride-qc-out/NAME, beside the project)')
 ap.add_argument('--throttle', type=float, default=0, help='CPU slowdown factor, e.g. 4 for a mid phone')
 ap.add_argument('--port', type=int, default=3004)
 ap.add_argument('--dpr', type=float, default=0)
@@ -26,7 +26,7 @@ ap.add_argument('--nofollow', action='store_true')
 ap.add_argument('--touch', action='store_true')
 A = ap.parse_args()
 W, H = A.w, A.h
-OUT = A.out or os.path.join(HERE, 'out', A.name)
+OUT = A.out or os.path.join(OUT_ROOT, A.name)
 os.makedirs(OUT, exist_ok=True)
 LOSE = set(x for x in A.lose.split(',') if x)
 

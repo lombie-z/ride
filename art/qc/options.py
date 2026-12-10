@@ -2,8 +2,8 @@
 import os, time
 from PIL import Image, ImageDraw
 from playwright.sync_api import sync_playwright
-from browser import close_context, open_context
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out', 'options'); os.makedirs(OUT, exist_ok=True)
+from browser import OUT_ROOT, close_context, open_context
+OUT = os.path.join(OUT_ROOT, 'options'); os.makedirs(OUT, exist_ok=True)
 import sys
 # Pairs of hold (m) and fov: `options.py 8,56 10,64`; none given, what the game has now.
 SETS = [tuple(float(v) for v in a.split(',')) for a in sys.argv[1:]] or [None]

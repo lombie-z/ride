@@ -4,7 +4,7 @@ usage: grab.py --name teach --start '?boss=two' --until "window.__fight && __fig
 import argparse, os, time
 from PIL import Image
 from playwright.sync_api import sync_playwright
-from browser import close_context, open_context
+from browser import OUT_ROOT, close_context, open_context
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap = argparse.ArgumentParser()
@@ -25,7 +25,7 @@ ap.add_argument('--press', default='', help='a key pressed once the condition ho
 ap.add_argument('--wait', type=float, default=0, help='seconds between the press and the first still')
 ap.add_argument('--setup', default='', help='JS run once the dev handles are up, e.g. to skip a tutorial')
 A = ap.parse_args()
-OUT = os.path.join(HERE, 'out', A.name)
+OUT = os.path.join(OUT_ROOT, A.name)
 os.makedirs(OUT, exist_ok=True)
 BEAD = "() => { const m = window.__fight.metal, u = Math.sqrt(innerWidth * innerHeight) / 133, b = m.beads[0]; return b ? {x: b.x * u, y: b.y * u} : null; }"
 with sync_playwright() as p:

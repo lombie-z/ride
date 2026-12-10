@@ -68,3 +68,4 @@ art/renders/boss/
 
 # What the play-through bot leaves (art/qc/play.py)
 art/qc/out/
+art/qc/*.log

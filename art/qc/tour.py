@@ -4,6 +4,7 @@ SCENE: landing | green | chrome | hive-a | hive-b | desert | core-a | core-b | c
 Output: out/tour-SCENE-(desktop|phone)/ video.webm, log.txt, stats.json, shots/*.png, sheets/ (via sheets.py)."""
 import argparse, json, os, random, subprocess, sys, time
 from playwright.sync_api import sync_playwright
+from browser import open_context, close_context
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ap = argparse.ArgumentParser()
@@ -52,7 +53,8 @@ INIT = """(() => { const f = window.__fr = { d: [], spikes: [], shot: false, las
 
 STATE = """() => { const r = window.__ride; if (!r) return null; const R = r.ride, d = R.drive, tr = R.transition, T = window.__trace, M = window.__memory, rh = r.rhythm;
   const m = M && M.memory; const leg = r.course.legs[Math.min(R.zone, 4)];
-  return { ready: true, perf: performance.now(), zone: R.zone, mounted: R.mounted, mount: R.mount, cruise: d.cruise, s: d.s, speed: d.speed, air: d.air, y: d.y, scr: R.screen, boostS: R.boostScreen, mapOn: R.mapOn, mapBack: R.mapBack,
+  const zl = r.course.legs[Math.min(R.zone, 4)]; const zh = (tr.placed && zl && zl.placed && d.s >= zl.at) ? R.zone : Math.max(0, R.zone - 1);
+  return { ready: true, perf: performance.now(), zone: R.zone, zh, mounted: R.mounted, mount: R.mount, cruise: d.cruise, s: d.s, speed: d.speed, air: d.air, y: d.y, scr: R.screen, boostS: R.boostScreen, mapOn: R.mapOn, mapBack: R.mapBack,
     arrived: tr.arrived, map: tr.map, placed: tr.placed, tt: tr.t, at: tr.at, wash: R.wash, ghost: R.ghost.state, charge: R.ghost.charge, feat: window.__ride.ride.featureOverride,
     inLen: leg && leg.in ? leg.in.length : 0, legAt: leg ? leg.at : 0, appear: R.appear, since: R.since, pull: d.pull, pump: d.pump,
     trace: T && { a: T.active, x: T.x, y: T.y, teach: T.teaching, lvl: T.level, down: T.down },
@@ -150,9 +152,12 @@ class Rider:
         s.pick_t = 0; s.jumped = False; s.lastMem = 0; s.t_start = time.time(); s.cruiseOffT = None; s.done = False; s.lastClickPill = 0
 
     def feature(s, st):
-        b = s.b; z = st['zone']; now = time.time()
+        b = s.b; z = st['zh']; now = time.time()
         if not st['cruise'] or st['arrived'] or st['wash'] >= 0: return
         bs = st['boostS']
+        if z == 0 and not bs['shown'] and now - s.featT > 9 and now - s.t_start > 15:
+            s.featT = now; b.page.keyboard.press('ArrowUp') if not PHONE else None; log('green: no rocket button on the street (boostS.shown false); nudged with up arrow')
+            return
         if not bs['shown']:
             return
         if z == 0:  # green: the rocket just adds a push
@@ -238,7 +243,14 @@ class Rider:
                 s.pressed.add('pick-%d' % s.arrivals)
                 r = st['mapOn']; x, y = min(W - 8, r['x'] + r['w'] / 2), min(H - 8, r['y'] + r['h'] / 2)
                 if not PHONE: b.page.mouse.move(x, y); time.sleep(.4); b.shot('map-hover-next')
-                b.tap(x, y); s.pick_t = now; log('picked next zone on map at', round(x), round(y), 'rect', r)
+                b.tap(x, y); s.pick_t = now; s.pick_zone = st['zone']; s.tries = 1; log('picked next zone on map at', round(x), round(y), 'rect', r)
+            elif s.pick_t and st['zone'] == getattr(s, 'pick_zone', -1) and now - s.pick_t > 3.5 and s.tries < 4 and st['mapOn']['shown']:
+                s.tries += 1; s.pick_t = now; r = st['mapOn']; x, y = r['x'] + r['w'] / 2, r['y'] + r['h'] / 2
+                if s.tries == 4:
+                    b.page.keyboard.press('n'); log('map click did NOT take after 3 tries; dev key n')
+                else:
+                    if not PHONE: b.page.mouse.move(x + 3, y + 3); time.sleep(.5)
+                    b.tap(x, y); log('map click had no effect (zone still', st['zone'], '); try', s.tries)
             if not SC.get('pick') and st['map'] > .9 and now - s.arrive_t > 7: s.done = True
             return
         else:
@@ -308,15 +320,12 @@ def landing_run(b, page, full=True):
 
 def main():
     with sync_playwright() as p:
-        br = p.chromium.launch(channel='chrome', headless=True, args=['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required'])
-        more = dict(record_video_dir=OUT, record_video_size={'width': W * 2 if PHONE else W, 'height': H * 2 if PHONE else H})
-        if PHONE: more.update(device_scale_factor=2, has_touch=True, is_mobile=True)
-        ctx = br.new_context(viewport={'width': W, 'height': H}, **more)
+        ctx = open_context(p, W, H, touch=PHONE, video_dir=OUT)
         t_ctx = time.time()
-        page = ctx.new_page()
+        page = ctx.pages[0]
         errors, http = [], []
         page.on('pageerror', lambda e: (errors.append('PAGEERROR ' + str(e)[:400]), log('PAGEERROR', str(e)[:300])))
-        page.on('console', lambda m: (errors.append(m.text[:400]), log('CONSOLE-ERROR', m.text[:300])) if m.type == 'error' else None)
+        page.on('console', lambda m: (errors.append(m.text[:300] + ' @ ' + m.location.get('url','')[:150]), log('CONSOLE-ERROR', m.text[:300], m.location.get('url','')[:150])) if m.type == 'error' else None)
         page.on('response', lambda r: (http.append([r.status, r.url[:200]]), log('HTTP', r.status, r.url[:160])) if r.status >= 400 else None)
         page.on('requestfailed', lambda r: (http.append(['FAILED', r.url[:200]]), log('REQFAILED', r.url[:160])) if 'favicon' not in r.url else None)
         page.on('crash', lambda *_: log('PAGE CRASHED'))
@@ -345,7 +354,12 @@ def main():
                     ok = page.evaluate("() => !!window.__ride")
                     if ok: break
                     time.sleep(.3)
-                log('canvas up after', round(time.time() - t, 1), 's'); b.shot('loading-cleared')
+                log('canvas handle up after', round(time.time() - t, 1), 's')
+                while time.time() - t < 120:
+                    still = page.evaluate("() => { const e = [...document.querySelectorAll('body *')].find(x => /FILLING THE FALLS/i.test(x.textContent) && x.children.length === 0); if (!e) return 0; const c = getComputedStyle(e); let o = 1, n = e; while (n) { o *= +getComputedStyle(n).opacity; n = n.parentElement; } return o; }")
+                    if still < .02: break
+                    time.sleep(.3)
+                log('loading still cleared after', round(time.time() - t, 1), 's'); b.shot('loading-cleared')
                 time.sleep(2)
                 info = landing_run(b, page)
             else:
@@ -371,11 +385,10 @@ def main():
         json.dump(b.hist, open(os.path.join(OUT, 'ui-samples.json'), 'w'))
         log('FRAMES', json.dumps(stats.get('all')), 'spikes', len(stats['spikes_over_40ms']), 'errors', len(errors), 'http', len(http))
         video = page.video
-        page.close(); ctx.close()
+        close_context(ctx)
         try:
             os.replace(video.path(), os.path.join(OUT, 'video.webm')); log('VIDEO', os.path.join(OUT, 'video.webm'))
         except Exception as e: log('video move failed', e)
-        br.close()
 
 
 def run_scene(b, page, info):
@@ -405,7 +418,7 @@ def run_scene(b, page, info):
         now = time.time()
         if now - lastSample > 3:
             lastSample = now; b.sample(st)
-            log(f". z{st['zone']} s={st['s']:.0f} v={st['speed']:.0f} cruise={st['cruise']} arr={st['arrived']} map={st['map']:.2f} tt={st['tt']:.2f} mem={bool(st['mem'] and st['mem']['open'])} ghost={st['ghost']} tr={st['trace'] and st['trace']['a']} boost={st['boostS']['shown']}@{st['boostS']['x']:.0f},{st['boostS']['y']:.0f}")
+            log(f". z{st['zone']} s={st['s']:.0f} v={st['speed']:.0f} cruise={st['cruise']} arr={st['arrived']} map={st['map']:.2f} tt={st['tt']:.2f} mem={bool(st['mem'] and st['mem']['open'])} ghost={st['ghost']} air={st['air']} y={st['y']:.1f} tr={st['trace'] and st['trace']['a']} boost={st['boostS']['shown']}@{st['boostS']['x']:.0f},{st['boostS']['y']:.0f}")
         if now - lastShot > 8 and not st['arrived']:
             lastShot = now; n += 1; b.shot(f'ride-{n:02d}-s{int(st["s"])}')
         time.sleep(.03)

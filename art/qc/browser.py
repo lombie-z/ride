@@ -1,6 +1,9 @@
 """The browser the QC tools drive: the installed Chrome, headless, drawing on the GPU, in a profile folder of its own.
 (Not Playwright's default profile: its folder's name is what another session's clean-up kills by, and a run would die mid-way.)"""
-import shutil, tempfile
+import os, shutil, tempfile
+
+# Where runs leave their stills, videos and logs: beside the project, not in it. Files written inside it make `next dev` hot-reload, which resets the game's state mid-run.
+OUT_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'ride-qc-out'))
 
 ARGS = ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', '--autoplay-policy=no-user-gesture-required']
 HIDE_DEV_BADGE = "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = 'nextjs-portal { display: none !important; }'; document.head.append(s); })"
