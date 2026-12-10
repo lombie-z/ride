@@ -1096,7 +1096,9 @@ def _ground(kit):
     for side in (-1, 1):
         a, b = sorted((side * 5.9, side * W_BRIDGE))
         _grid(bm, WALL_U + 12, 30.0, a, b, 0.0, step)
-    # On past the road's deck, to the stair and under it.
+    # The road's own width from where its deck ends (the road's end, u 0: the deck can't run on past it, kit.frame stops there) to the
+    # bridge's full width at 30, and on to the stair and under it. Without it the bridge had a hole 28 m long right at the bike's spot.
+    _grid(bm, 0.0, 30.0, -_kit.ROAD_W / 2, _kit.ROAD_W / 2, 0.0, step)
     _grid(bm, 30.0, STAIR_U1 + 2, -W_BRIDGE, W_BRIDGE, 0.0, step)
     # The throat's floor, either side of the road, out to the flanks.
     v1 = R_CH * math.sin(math.radians(PORTAL_A))
