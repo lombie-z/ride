@@ -69,3 +69,6 @@ art/renders/boss/
 # What the play-through bot leaves (art/qc/play.py)
 art/qc/out/
 art/qc/*.log
+
+# The test set of music layers for ?layers=test: made by art/audio/layers_test.py
+/public/audio/layers/test/

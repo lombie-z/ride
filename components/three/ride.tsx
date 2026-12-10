@@ -23,6 +23,7 @@ import { isLightDevice, journey, smoothstep } from '@/lib/journey';
 import { updateLook } from '@/lib/look';
 import { closeMemory } from '@/lib/memory';
 import { updateMusic } from '@/lib/music';
+import { updateLayers } from '@/lib/music-layers';
 import { portal, updatePortal } from '@/lib/portal';
 import { heartPeriod, rhythm, updateRhythm } from '@/lib/rhythm';
 import {
@@ -462,6 +463,7 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
     // The light now, from the zones' looks.
     updateLook();
     updateMusic(dt);
+    updateLayers(dt);
     drive.away = smoothstep(20, 260, drive.s);
   });
 
