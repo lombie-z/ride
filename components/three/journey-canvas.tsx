@@ -54,6 +54,14 @@ const HOLD = 3;
 function Tour({ onDone }: { onDone: () => void }) {
   const { gl, scene, camera } = useThree();
   const at = useRef({ i: 0, held: 0, tail: 0, mount: 0, pieces: null as [Mesh, 0 | 1][] | null, kicked: false });
+  // (Left mid-rehearsal, the post would stay as the rehearsal had it.)
+  useEffect(
+    () => () => {
+      rehearsal.mount = false;
+      rehearsal.speed = false;
+    },
+    [],
+  );
   useFrame(() => {
     const s = at.current;
     // Their programs are started together as the tour begins, to be linked by the time they're drawn.
