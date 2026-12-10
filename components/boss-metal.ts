@@ -189,12 +189,18 @@ function drawBeat(g: G, scale: number) {
       const e = easeOut(Math.min(1, k / 0.4));
       const w = high * (0.62 + 0.9 * (1 - e));
       const blink = k > 0.75 && Math.floor(k * 40) % 2 === 0;
-      if (!blink) bracket(g, tx, ty, w, w * 0.9, Math.max(4, Math.round(high * 0.22)), COLD);
+      if (!blink) {
+        // (A ring closing on him, the shield's own ring thrown off turned round: and the brackets.)
+        g.globalAlpha = 1 - 0.6 * k;
+        dotEllipse(g, tx, ty, high * (0.66 + 1.3 * (1 - e)), high * (0.66 + 1.3 * (1 - e)), '#ffffff', 3);
+        g.globalAlpha = 1;
+        bracket(g, tx, ty, w, w * 0.9, Math.max(5, Math.round(high * 0.26)), COLD);
+      }
     } else {
       const rx = high * 0.95;
       const ry = high * 0.85;
       g.globalAlpha = 1 - k;
-      dotEllipse(g, tx, ty, rx * (1.05 + 0.45 * easeOut(k)), ry * (1.05 + 0.45 * easeOut(k)), '#ffffff', 2);
+      dotEllipse(g, tx, ty, rx * (1.05 + 0.45 * easeOut(k)), ry * (1.05 + 0.45 * easeOut(k)), '#ffffff', 3);
       const k2 = (k - 0.18) / 0.82;
       if (k2 > 0) {
         g.globalAlpha = 0.7 * (1 - k2);
@@ -339,10 +345,18 @@ function rimFlash(g: G, cx: number, cy: number, rx: number, ry: number, dpr: num
   g.lineCap = 'butt';
   g.strokeStyle = '#ffffff';
   g.globalAlpha = fade;
-  g.lineWidth = (2 + 8 * (1 - k)) * dpr;
+  g.lineWidth = (4 + 12 * (1 - k)) * dpr;
   g.beginPath();
   g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
   g.stroke();
+  // (And the whole of it blinks white, for the first few frames: the snap.)
+  if (k < 0.22) {
+    g.globalAlpha = 0.55 * (1 - k / 0.22);
+    g.fillStyle = '#ffffff';
+    g.beginPath();
+    g.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+    g.fill();
+  }
   // The run: its head goes clockwise from the top in the beat's first part, a long tail after it.
   const head = -Math.PI / 2 + easeOut(Math.min(1, k / 0.7)) * Math.PI * 2;
   for (const [width, ink, alpha, tail] of [
