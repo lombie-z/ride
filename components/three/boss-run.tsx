@@ -36,6 +36,7 @@ import { Flip } from './boss-flip';
 import { BossHands } from './boss-hands';
 import { precompile } from './precompile';
 import { RunDress } from './run-dress';
+import { makeGateRigs, type Rig } from './run-gates';
 
 // The run-in (art/boss/SITE.md, concept-boss-alarm-run, concept-boss-armoury): the gates and traps in the RunMoving group scrubbed by boss.u from ring.run.events, their sparks, steam and sound;
 // the boost that sparks and barely works (ride.boostPress: no ghost, a lurch of 10 m and a lockout); the armoury's halt, the weapons let down on hoists to be taken, the shutter, and the exit
@@ -66,7 +67,11 @@ const HANG = 2.5;
 /** The bike's nose, ahead of the eye (m): the door's checked there. */
 const REACH = 2.5;
 /** A clip: speed kept, how far the door kicks back up, how quick (s), the red flash. */
-const CLIP = { keep: 0.35, floor: 10, rebound: 3.6, up: 0.12, lockout: 0.6, shake: 0.5 };
+const CLIP = { keep: 0.35, floor: 10, rebound: 3.6, up: 0.12, lockout: 0.6, shake: 0.5, dark: 0.4 };
+/** The squeeze: the view lifts to the door's edge and widens as it comes over (so the edge sweeps close through the top of the frame), a hard shadow crosses the rider as it passes, a clip kicks the view down; `lead`/`after` s round contact. */
+const SQUEEZE = { lead: 0.5, full: 0.14, hold: -0.1, after: 0.55, pitch: 11, fov: 9, kick: 13, shade: 0.9, dark: 0.55 };
+/** The air clearing for a gate: seconds before contact it starts, after it lingers, and how fast it comes and goes (per s). */
+const CRISP = { lead: 2.4, after: 0.7, in: 3, out: 1.6 };
 /** The first gate's teaching: the speed the ride slows to down to it (m/s), and how long before the door starts the ghost presses (s). */
 const TEACH = { speed: 28, lead: 0.74, pixel: 2 };
 
@@ -75,6 +80,10 @@ const BENCH = { start: 0.12, seconds: 1.0, shift: 7.5 };
 /** How hard it stops for the armoury (m/s²), rather than the doors' long last creep. */
 const HALT = 13;
 const SPIRAL_VIEW: BossView = { look: 15, fov: 84, pitch: 6.5 };
+/** On a tall, narrow screen the bend's gate would sit off its left edge: it looks further into the bend. */
+const SPIRAL_VIEW_NARROW: BossView = { look: 28, fov: 84, pitch: 6.5 };
+const SPIRAL_BASE = { fov: 84, pitch: 6.5 };
+const SPIRAL_BASE_NARROW = { fov: 84, pitch: 6.5 };
 /** How long the weapons are held out before it takes them for you (s). */
 const AUTO_TAKE = 4.5;
 const SHUTTER = { rise: 8, seconds: 1, after: 0.4 };
@@ -132,6 +141,8 @@ type Gate = {
   fallT: number;
   /** `tt` and `ct` the last frame, for the moments passed. */
   was: number;
+  /** Seconds to the next scrape of sparks while it grinds. */
+  scrape: number;
 };
 
 const newGate = (i: number, s: number): Gate => {
@@ -155,6 +166,7 @@ const newGate = (i: number, s: number): Gate => {
     rise: 0,
     fallT: 0,
     was: 0,
+    scrape: 0,
   };
 };
 
@@ -168,6 +180,8 @@ const run = {
   /** Seconds since the exit shutter went, -1 before. */
   blown: -1,
   shake: 0,
+  /** 1 as a door slams, down to 0: the world ahead dark for a beat (squeeze()). */
+  dark: 0,
   shutter: -1,
   soundIndex: 0,
   evacuate: null as (() => void) | null,
@@ -198,6 +212,7 @@ function resetRun() {
     idle: 2,
     blown: -1,
     shake: 0,
+    dark: 0,
     shutter: -1,
     skid: 0,
     taught: false,
@@ -205,6 +220,7 @@ function resetRun() {
     flash: 0,
     bench: -1,
   });
+  boss.crisp = 0;
   run.fx.length = 0;
   restGates();
   Object.assign(bossHands, { held: false, pose: 'bars' });
@@ -244,9 +260,12 @@ type Piece = {
   gate: Gate | null;
   door: Mesh | null;
   doorRest: Matrix4;
+  /** What the gate shows: components/three/run-gates.ts. */
+  rig: Rig | null;
 };
 type Pieces = {
   group: Object3D;
+  rigs: ReturnType<typeof makeGateRigs>;
   list: Piece[];
   kerb: Object3D | null;
   kerbStood: Quaternion;
@@ -332,6 +351,7 @@ function gatherPieces(): Pieces | null {
     gate: null,
     door: null,
     doorRest: new Matrix4(),
+    rig: null,
   }));
   moving.traverse((o) => {
     const mesh = o as InstancedMesh;
@@ -364,6 +384,7 @@ function gatherPieces(): Pieces | null {
   });
   // The doors: where the gap is, a leaf's width of the short one's shape, shifted across by the gap's 5 m (the glb's y is three's -z).
   run.gates = [];
+  const rigs = makeGateRigs();
   for (const p of list) {
     const src = p.short[0];
     if (p.event.kind !== 'gate') continue;
@@ -378,6 +399,7 @@ function gatherPieces(): Pieces | null {
     door.matrix.copy(p.doorRest);
     src.mesh.parent?.add(door);
     p.door = door;
+    p.rig = rigs.make(p.gate.i, door, p.doorRest, { at: runPoint }, p.event.s, HANG, CLEAR_DEPTH, LONG_TRAVEL, REACH);
   }
   const kerb = bossGroup('Run')?.getObjectByName('City5alarm_kerb_platei') ?? null;
   const bench = armoury.getObjectByName('City5armoury_benchi') ?? null;
@@ -385,6 +407,7 @@ function gatherPieces(): Pieces | null {
   const exit = armoury.getObjectByName('City5armoury_exit_shutteri') ?? null;
   return {
     group: moving,
+    rigs,
     list,
     kerb,
     kerbStood: kerb ? kerb.quaternion.clone() : new Quaternion(),
@@ -573,17 +596,16 @@ function onDoor(p: Piece, x: number, y: number, z: number, out: Vector3) {
 }
 
 /** Sparks off the door's foot, along its width: `n` bursts at about `size` m. */
-function doorSparks(p: Piece, fx: Fx, clock: number, size: number, n = 3, lift = 0) {
+function doorSparks(p: Piece, fx: Fx, clock: number, size: number, n = 3, lift = 0, dir = 1) {
   for (let k = 0; k < n; k++) {
     onDoor(p, -0.9, 0.05, -2.2 + (k * 4.4) / Math.max(1, n - 1), place);
-    fx.sparks.spawn(clock, place.x, place.y + lift, place.z, 0, 1, 0, size, size, 1, 0, k * 0.025);
+    fx.sparks.spawn(clock, place.x, place.y + lift, place.z, 0, dir, 0, size, size, 1, 0, k * 0.025);
   }
 }
 
 /** The bike's under the door in time: a rush of sparks off the foot as it goes by, the slam to come right behind. */
 function cleanPass(p: Piece) {
   run.shake = Math.max(run.shake, 0.3);
-  boss.view.fov += 5;
   bossHands.sputter = 1;
   bossSound('boost-sparks-2', { level: 0.8 });
   bossSound('arc-crack', { level: 0.5 });
@@ -606,7 +628,6 @@ function clip(p: Piece) {
   run.lockout = Math.max(run.lockout, CLIP.lockout);
   run.flash = 1;
   run.shake = Math.max(run.shake, CLIP.shake);
-  boss.view.fov -= 6;
   bossHands.sputter = 1;
   bossSound('ram-impact-2', { level: 1 });
   bossSound('gate-slam-1', { level: 0.7 });
@@ -614,7 +635,7 @@ function clip(p: Piece) {
   const fx = current.fx;
   if (!fx) return;
   run.fx.push((clock) => {
-    doorSparks(p, fx, clock, 11, 3);
+    doorSparks(p, fx, clock, 11, 3, 0, -1);
     runPoint(boss.u + 1.5, place);
     fx.sparks.spawn(clock, place.x, place.y + 0.4, place.z, 0, 1, 0, 10, 10, 1);
     fx.arcs.spawn(clock, place.x, place.y + 1.2, place.z, 0, 1, 0, 6, 8, 0.6, 0.2);
@@ -680,6 +701,13 @@ function stepGates(dt: number, u: number) {
         } else {
           // Kicked back up, held while the bike grinds under it, then down behind it, hard.
           g.ct += dt;
+          // The door's edge scrapes along the bike as it grinds under: a stream of sparks off its foot.
+          g.scrape -= dt;
+          if (g.fallT === 0 && g.scrape <= 0) {
+            g.scrape = 0.07;
+            const fx = current.fx;
+            if (fx) run.fx.push((clock) => doorSparks(p, fx, clock, 7, 2, 0, -1));
+          }
           if (g.fallT === 0) {
             g.rise = Math.min(1, g.ct / CLIP.up);
             g.depth = g.at - CLIP.rebound * (1 - (1 - g.rise) ** 2);
@@ -713,9 +741,16 @@ function stepGates(dt: number, u: number) {
 function slam(p: Piece, level: number) {
   bossSound(pick('gate-slam', 3), { level });
   run.shake = Math.max(run.shake, 0.18 + 0.12 * level);
+  // (The air it shoves: a lurch of the lens, and dust blown on past the rider.)
+  boss.view.fov -= 3 * level;
+  run.dark = 1;
   const fx = current.fx;
   if (!fx) return;
   run.fx.push((clock) => {
+    for (const ahead of [-3, 4]) {
+      runPoint(boss.u + ahead, place);
+      fx.dust.spawn(clock, place.x, place.y + 0.2, place.z, 0, 1, 0, 7, 9, 0.5);
+    }
     gateSlam(p, fx, clock);
     if (level >= 1) doorSparks(p, fx, clock, 8.5, 3);
   });
@@ -923,6 +958,7 @@ definePhase('run', 'run', {
     stepRun(dt, u);
   },
   exit(to) {
+    boss.crisp = 0;
     if (!to) stopAlarmVoice();
   },
 });
@@ -981,11 +1017,57 @@ function stepRun(dt: number, u: number) {
   }
   // Down the spiral it looks a little into the bend, as the concept and the blockout's stills do, or the gates come in off the frame's edge.
   const spiral = u > s_helix0 - 10 && u < s_helix1 - 25;
-  if (spiral && !boss.look) boss.look = SPIRAL_VIEW;
-  else if (!spiral && boss.look === SPIRAL_VIEW) boss.look = null;
+  const view = typeof window !== 'undefined' && window.innerWidth < window.innerHeight * 0.8 ? SPIRAL_VIEW_NARROW : SPIRAL_VIEW;
+  if (spiral && (!boss.look || boss.look === SPIRAL_VIEW || boss.look === SPIRAL_VIEW_NARROW)) boss.look = view;
+  else if (!spiral && (boss.look === SPIRAL_VIEW || boss.look === SPIRAL_VIEW_NARROW)) boss.look = null;
   stepGates(dt, u);
+  clearAir(dt, u);
+  squeeze(dt, u);
   teachGate(dt, u);
   stepHalt(dt, u);
+}
+
+/** The view's lift to the door as it comes over, the shadow across the rider, the kick of a clip, and the dark that follows a slam. */
+function squeeze(dt: number, u: number) {
+  const view = boss.look === SPIRAL_VIEW || boss.look === SPIRAL_VIEW_NARROW ? boss.look : null;
+  const base = view === SPIRAL_VIEW_NARROW ? SPIRAL_BASE_NARROW : SPIRAL_BASE;
+  const speed = Math.max(ride.drive.speed, 10);
+  let w = 0;
+  let kick = 0;
+  let shade = 0;
+  if (run.state === 'ride') {
+    for (const g of run.gates) {
+      const t = (g.s - REACH - u) / speed;
+      if (t > SQUEEZE.lead || t < -SQUEEZE.after) continue;
+      const up = smoothstep(SQUEEZE.lead, SQUEEZE.full, t) * (1 - smoothstep(SQUEEZE.hold, -SQUEEZE.after, t));
+      const clipped = g.state === 'clipped' || (g.state === 'done' && g.contact === 'clip');
+      const hit = clipped ? Math.exp(-g.ct * 5) : 0;
+      w = Math.max(w, up * (1 - hit));
+      kick = Math.max(kick, hit);
+      // (Overhead: the door's two metres or so over the rider, a tenth of a second at speed.)
+      shade = Math.max(shade, SQUEEZE.shade * Math.exp(-(((t + 0.07) / 0.05) ** 2)));
+    }
+  }
+  run.dark = Math.max(0, run.dark - dt * 1.7);
+  boss.shade = Math.max(shade, SQUEEZE.dark * run.dark);
+  if (view) {
+    view.pitch = base.pitch - SQUEEZE.pitch * w + SQUEEZE.kick * kick;
+    view.fov = base.fov + SQUEEZE.fov * w - 8 * kick;
+    boss.lookRate = w > 0.002 || kick > 0.002 ? 10 : 2.2;
+  }
+}
+
+/** The air clears for a gate (boss.crisp): up from CRISP.lead s short of the door, back down a moment after it's passed, so what the rider has to read is sharp then and it's all murk and smear again after. */
+function clearAir(dt: number, u: number) {
+  const speed = Math.max(ride.drive.speed, 10);
+  let want = 0;
+  if (run.state === 'ride') {
+    for (const g of run.gates) {
+      const t = (g.s - REACH - u) / speed;
+      if (t < CRISP.lead && t > -CRISP.after) want = 1;
+    }
+  }
+  boss.crisp += (want - boss.crisp) * (1 - Math.exp(-dt * (want > boss.crisp ? CRISP.in : CRISP.out)));
 }
 
 /** The first gate teaches it: slowed a little down to it, and the ghost of a pointer pressing the boost for it, till one press is made (and again at the next gates, if not). */
@@ -1108,12 +1190,17 @@ function makeHint() {
     opacity: '0',
     background: 'radial-gradient(ellipse at 50% 58%, rgba(255,24,32,0) 22%, rgba(255,24,32,0.5) 68%, rgba(255,12,24,0.88) 100%)',
   });
-  document.body.append(canvas, flash);
+  // (A clip's beat of dark: the hit's read by the kick and the red at the edges, then the light going, not by a white-out.)
+  const dark = document.createElement('div');
+  dark.setAttribute('aria-hidden', 'true');
+  Object.assign(dark.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '15', opacity: '0', background: '#050101' });
+  document.body.append(canvas, flash, dark);
   const g = canvas.getContext('2d') as CanvasRenderingContext2D;
   let drawn = false;
   return {
     update() {
       flash.style.opacity = run.flash > 0.01 ? String(run.flash * run.flash) : '0';
+      dark.style.opacity = run.flash > 0.01 ? String(CLIP.dark * run.flash ** 1.5) : '0';
       const k = TEACH.pixel;
       const w = Math.ceil(window.innerWidth / k);
       const h = Math.ceil(window.innerHeight / k);
@@ -1141,6 +1228,7 @@ function makeHint() {
     remove() {
       canvas.remove();
       flash.remove();
+      dark.remove();
     },
   };
 }
@@ -1185,6 +1273,9 @@ function runEnvMap(gl: WebGLRenderer) {
   return runEnvironment;
 }
 
+/** Where the gates' mist fades out by distance from the eye (m): clear of it by `near`, all of it by `far`. */
+const MIST_FADE = { near: 6, far: 26 };
+
 /** How much of each of its lit materials' own light, against the site's grade (which is darker than its bakes' stills); the wet ones reflect more. */
 const LIFT: [RegExp, number, number][] = [
   [/SpiralDeckWet/, 1.7, 1.1],
@@ -1213,6 +1304,17 @@ function dressRun(gl: WebGLRenderer) {
       if (lift) {
         m.emissiveIntensity *= lift[1];
         m.envMapIntensity = lift[2] || m.envMapIntensity;
+      }
+      // The gates' cold mist is a bright (2x white) curtain: it filled the whole view, a milky blue-white wash, when a clip threw the camera into it. It thins out by the metre, so it's a glow over there and nothing at the eye.
+      if (/GateGlowMist/.test(m.name)) {
+        m.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <dithering_fragment>',
+            `#include <dithering_fragment>\n  gl_FragColor.a *= smoothstep(${MIST_FADE.near.toFixed(1)}, ${MIST_FADE.far.toFixed(1)}, length(vViewPosition));`
+          );
+        };
+        m.customProgramCacheKey = () => 'gate-mist-fade';
+        m.needsUpdate = true;
       }
       if (/AlarmGlowRed|AlarmHotRed|LampGlowRed|LampHotRed/.test(m.name)) {
         m.userData.lampOn = m.emissiveIntensity;
@@ -1251,6 +1353,7 @@ export function BossRun() {
       buttons.current = null;
       if (current.fx) for (const f of current.fx.all) f.dispose();
       current.fx = null;
+      current.pieces?.rigs.dispose();
       current.pieces = null;
     };
   }, []);
@@ -1290,12 +1393,17 @@ export function BossRun() {
     // The pieces, as the run's glb comes and goes.
     const moving = bossGroup('RunMoving');
     if (current.pieces && current.pieces.group !== moving) {
+      current.pieces.rigs.dispose();
       current.pieces = null;
       current.lamps = [];
     }
     if (!current.pieces && moving && ring.ready) {
       current.pieces = gatherPieces();
-      if (current.pieces) current.lamps = dressRun(gl);
+      if (current.pieces) {
+        current.lamps = dressRun(gl);
+        // (The rigs' materials, while they're all still shown: their first draw's not to stall the approach to a gate.)
+        precompile(gl, current.pieces.group, camera, world).catch(() => {});
+      }
     }
     const pieces = current.pieces;
     if (current.dirty && pieces) {
@@ -1312,6 +1420,10 @@ export function BossRun() {
     if (phase && pieces && u >= 0) {
       poseKerb(pieces, fx, clock);
       scrubPieces(pieces, u);
+      for (const p of pieces.list) {
+        const g = p.gate;
+        if (g && p.rig) p.rig.update(clock, g, g.s - REACH - u, (g.depth - HANG) / (LONG_TRAVEL - HANG));
+      }
       // The shutter's rise.
       if (run.shutter >= 0 && run.shutter < 1 && pieces.shutter) {
         run.shutter = Math.min(1, run.shutter + dt / SHUTTER.seconds);
