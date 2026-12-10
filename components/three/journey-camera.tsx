@@ -66,6 +66,11 @@ const RIDER_DOWN = 0.07;
 const SECTION_PITCH = MathUtils.degToRad(8);
 const SECTION_FOV = 82;
 const RATTLE = { eye: 0.02, view: 0.0045 };
+// The pill and the boost pod kept on the screen as the bike noses down (the view follows only half its pitch, and in the
+// hive they sank below it): how near the view's foot they may come (CSS px), how fast the view gives (1/s) and how far
+// at most.
+const KEEP = { margin: 8, rate: 7, max: MathUtils.degToRad(16) };
+let keep = 0;
 const X_AXIS = new Vector3(1, 0, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
 const riderUp = new Vector3();
@@ -197,6 +202,14 @@ export function JourneyCamera() {
         viewTurn.setFromAxisAngle(X_AXIS, -MathUtils.lerp(RIDER_PITCH, SECTION_PITCH, section) + rattle * RATTLE.view * Math.sin(t * 109))
       );
       const bv = boss.view;
+      // (From where the last frame drew them: as far down as brings the lower of the two back in, let go as they rise.)
+      const pill = ride.screen;
+      const pod = ride.boostScreen;
+      const foot = Math.max(pill.shown ? pill.y + pill.r : 0, pod.shown ? pod.y + pod.r : 0);
+      const past = ride.mounted && foot > 0 && section === 0 && bv.w === 0 ? foot - (state.size.height - KEEP.margin) : -state.size.height;
+      const wanted = MathUtils.clamp(keep + (past * 2 * tanHalf(cam.fov)) / state.size.height, 0, KEEP.max);
+      keep += (wanted - keep) * Math.min(1, delta * KEEP.rate);
+      if (keep > 1e-4) riderQuaternion.multiply(viewTurn.setFromAxisAngle(X_AXIS, -keep));
       const roadHere = bv.w > 0 ? courseAt(ride.drive.s) : null;
       if (roadHere) {
         roadTurn
