@@ -60,7 +60,7 @@ function Tour({ onDone }: { onDone: () => void }) {
       rehearsal.mount = false;
       rehearsal.speed = false;
     },
-    [],
+    []
   );
   useFrame(() => {
     const s = at.current;
