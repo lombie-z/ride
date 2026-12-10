@@ -3,8 +3,12 @@ import { ride } from '@/lib/ride';
 
 let linear: WebGLRenderTarget | null = null;
 
-/** The warm draws' pace: a program no sooner than this after the last (ms), only once frames have run clean this long (ms), and only this many seconds into the ride (past the get-on's own stalls). */
-const WARM = { apart: 1500, calm: 400, after: 10 };
+/**
+ * The warm draws' pace: one no sooner than this after the last (ms), only once frames have run clean this long (ms), and only this many seconds into the ride (past the
+ * get-on's own stalls). (A program's two draws, one into each kind of buffer, are two turns: together in one they were a frame of a quarter of a second, apart they're
+ * half that each.)
+ */
+const WARM = { apart: 750, calm: 300, after: 10 };
 
 /**
  * Runs `work` with every light in the world counted, as it'll be on the ride (the bike's headlight and lamp hang in a group that's
@@ -107,7 +111,7 @@ const renderable = (o: Object3D) => {
  * it's free, so it's paid here, one program at a time and well before the city shows, not where it first appears. Shown whatever
  * its own logic says, culling off, an instanced mesh as one instance.
  */
-function warmDraw(gl: WebGLRenderer, world: Scene, camera: Camera, mesh: Mesh) {
+function warmDraw(gl: WebGLRenderer, world: Scene, camera: Camera, mesh: Mesh, which: 0 | 1) {
   small ??= new WebGLRenderTarget(8, 8, { type: HalfFloatType });
   multi ??= new WebGLRenderTarget(8, 8, { type: HalfFloatType, samples: 4 });
   const undo: (() => void)[] = [];
@@ -142,10 +146,8 @@ function warmDraw(gl: WebGLRenderer, world: Scene, camera: Camera, mesh: Mesh) {
   gl.shadowMap.autoUpdate = false;
   try {
     withLights(world, () => {
-      for (const target of [small, multi]) {
-        gl.setRenderTarget(target);
-        gl.render(world, camera);
-      }
+      gl.setRenderTarget(which ? multi : small);
+      gl.render(world, camera);
     });
   } finally {
     gl.setRenderTarget(before);
@@ -175,13 +177,15 @@ function kindsOf(gl: WebGLRenderer, root: Object3D) {
 async function warmAhead(gl: WebGLRenderer, world: Scene, camera: Camera, root: Object3D) {
   watch();
   for (const mesh of kindsOf(gl, root)) {
-    for (;;) {
-      const now = performance.now();
-      if (!document.hidden && ride.mounted && ride.drive.time >= WARM.after && now - lastWarm >= WARM.apart && now - slowAt >= WARM.calm) break;
-      await sleep(100);
+    for (const which of [0, 1] as const) {
+      for (;;) {
+        const now = performance.now();
+        if (!document.hidden && ride.mounted && ride.drive.time >= WARM.after && now - lastWarm >= WARM.apart && now - slowAt >= WARM.calm) break;
+        await sleep(50);
+      }
+      if (!mesh.parent) break;
+      warmDraw(gl, world, camera, mesh, which);
+      lastWarm = performance.now();
     }
-    if (!mesh.parent) continue;
-    warmDraw(gl, world, camera, mesh);
-    lastWarm = performance.now();
   }
 }
