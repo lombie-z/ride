@@ -167,7 +167,8 @@ class Run:
         if st['foeWreck']: s.anomaly('foe-through-wreck', f"{ph} foe {st['foeArc']} {st['foeS']:.0f}")
         # weapons
         if ph in ('one', 'two', 'collapse', 'three') and st['run'] and not st['run']['hands']['held']: s.anomaly('weapons-not-held-' + ph)
-        if ph == 'ending' and st['end'] and st['end']['stage'] not in ('coast', 'still') and st['run'] and st['run']['hands']['held']:
+        # (The stage turns to 'off' a frame before the hands hear of it: not that frame.)
+        if ph == 'ending' and st['end'] and st['end']['stage'] not in ('coast', 'still') and st['end']['t'] > .2 and st['run'] and st['run']['hands']['held']:
             s.anomaly('weapons-held-off-bike-state', st['end']['stage'])
         # periodic
         if time.time() - s.lastPeriodic > 8:

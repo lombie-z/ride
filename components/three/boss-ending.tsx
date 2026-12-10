@@ -18,8 +18,11 @@ import { arcToFrame, relayLine, ring, ringAt, shiftLane, thetaOf } from '@/lib/r
 
 const SECONDS: Partial<Record<EndingStage, number>> = { still: 1.8, off: 2.4, walk: 4.2, black: 3.2 };
 
-/** Coasting: how hard it slows (m/s2, the curve to the stop), its slowest and its quickest unless it's already going faster: it never speeds up. The ride's own stopping curve has the last of it. */
-const COAST = { rate: 2.6, min: 1.5, max: 42 };
+/**
+ * Coasting to the wreck, which can be most of a lap off. The last of it (from where the view turns to the wreck) slows gently, at `rate` (m/s2), down to `min`. Before that it's a
+ * quiet, quick run in, slowing harder (`hard`), no faster than `max`; or, the further there is to go, up to `far`, so the quiet's about ten seconds, not thirty.
+ */
+const COAST = { rate: 2.6, min: 1.5, max: 42, far: 110, within: 9, hard: 12 };
 let coastMax = COAST.max;
 /** How far short it's looking at the wreck by, and that view. */
 const LOOK_FROM = 95;
@@ -33,7 +36,11 @@ const VISOR = { theta: 38, eye: 7.2, hFov: 90, minFov: 40, maxFov: 84, atX: 0.08
 /** Where the next rider stops: on L3's stub in front of the portal (ring-local: from the ring's centre on plan, up from L1's deck), how far he creeps to it and how high his lamp is. Shown only in the credits. */
 const NEXT = { at: [-76, -213, 60], creep: 7, up: 1.3, blocks: 1.2 };
 
-const coastAt = (left: number) => Math.max(COAST.min, Math.min(coastMax, Math.sqrt(2 * COAST.rate * Math.max(0, left))));
+const coastAt = (left: number) => {
+  const near = 2 * COAST.rate * Math.max(0, Math.min(left, LOOK_FROM));
+  const before = 2 * COAST.hard * Math.max(0, left - LOOK_FROM);
+  return Math.max(COAST.min, Math.min(coastMax, Math.sqrt(near + before)));
+};
 const smoother = (t: number) => t * t * t * (t * (t * 6 - 15) + 10);
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 
@@ -90,7 +97,7 @@ definePhase('ending', 'ending', {
     // (Too close to pull up: once more round.)
     if (left < (ride.drive.speed * ride.drive.speed) / 20) left += arc.length;
     boss.stop = u + left;
-    coastMax = Math.max(COAST.max, ride.drive.speed);
+    coastMax = Math.max(COAST.max, ride.drive.speed, Math.min(COAST.far, left / COAST.within));
     boss.cruise = coastAt(left);
     ride.drive.cruise = true;
   },

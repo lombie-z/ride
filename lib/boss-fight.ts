@@ -364,10 +364,13 @@ let lastU = 0;
 /** Where stage two's shots stand: on the rim of his shield, or where it would be. */
 function roundHim() {
   const at = metal.at;
-  if (!at.on) return null;
+  // (Out of sight, off to the altar say: what's left of the run stays where it was burnt, not up where a sigil would be.)
+  if (!at.on) return shotsAt;
   const high = Math.max(44, at.bottom - at.top);
-  return { x: at.x, y: (at.top + at.bottom) / 2, r: high * 0.95 + Math.min(window.innerWidth, window.innerHeight) * 0.05 };
+  shotsAt = { x: at.x, y: (at.top + at.bottom) / 2, r: high * 0.95 + Math.min(window.innerWidth, window.innerHeight) * 0.05 };
+  return shotsAt;
 }
+let shotsAt: { x: number; y: number; r: number } | null = null;
 
 /** The gantry he's making for on L1's inner lane, and how far off it is. */
 function nextGantry(th: number) {

@@ -82,6 +82,14 @@ States: open, fixed (commit), raised (the user's call: it changes feel or diffic
 
 ## Since (2026-12-10)
 
-- open, twice: the phone-profile run's browser closed mid-run (2:50 into one, 4:53 into the other), "PAGE CLOSED, BROWSER DISCONNECTED", no crash event. Desktop has never done it. Not yet looked into.
+- not a bug: the runs whose browser closed mid-way (three of them) were killed by another Claude session's `pkill -f playwright_chromiumdev_profile` after its own screenshots (caught with a watcher; the pattern's in its transcript). The QC tools now use a profile folder of their own (art/qc/browser.py).
 - to do (the user, 2026-12-10): the ghost pointer in place of the text prompts in the other interactive parts: the lock-on's "HOLD THE POINTER IN THE BRACKETS", the fork's "MOVE LEFT OR RIGHT TO CHOOSE", the circles' CLICK/TAP, the slingshot, the armoury's TAKE, the goal lines.
 - to check: 404s on load (two; URLs not yet logged in a full run).
+- fixed (e9b9c52): under the closer view his hop on to the wall took him out of it for seconds. He keeps to the lanes and ramps in stage two.
+- fixed (bef39df): the tutorials' lines of text (surge, lock-on, circles, forks) and stage one's goal sentences: the ghost pointer and a level arrow by his tag instead.
+- open: the run videos crop the page's bottom 88 px (the recorder's view is shorter than the viewport, whatever the window's size). Stills are whole.
+- fixed: the cleanup list above, bar what's noted (merged from the cleanup branch: stage-two leftovers, unread fields, casts, the leave timer, the eyes' canvas, the docs). Kept: `MERCURY` (stage two's edge on the glass is drawn through `trace.look`), `bossHands.raisedR/L` (play.py reads them), `STAGES.two`'s unread fields (commented; the shared code's type wants them).
+- fixed: the ending's coast was 35 s in the baseline run; a quick run in, then the same gentle stop: 22 s for 765 m.
+- fixed: the shots' burnt marks jumped up over the bars when he dashed to the altar (they fell back to a sigil's place). They stay where they were.
+- not a bug: `GL_INVALID_VALUE: glGetProgramiv: Program object expected` x130 on `?boss=three`: the same on boss-v1. To look at, low.
+- not a bug: the 404 at load doesn't come back with the dev badge hidden; to confirm on a production build.

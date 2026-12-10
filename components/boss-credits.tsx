@@ -159,7 +159,7 @@ function layoutFor() {
   // The slit, in CSS px: a tall screen gets more of it, for the file under the world.
   const top = Math.round(H * (wide ? 0.13 : 0.09));
   const bottom = Math.round(H * (wide ? 0.88 : 0.93));
-  const css = small ? Math.max(13, Math.min(15, W / 28)) : Math.max(15, Math.min(18, W / 80));
+  const css = small ? Math.max(13, Math.min(15, W / 28)) : Math.max(16, Math.min(22, W / 68));
   const margin = wide ? Math.max(22, W * 0.05) : 18;
   const panel = wide
     ? { x: margin, y: top + 26, w: Math.min(W * 0.42, 540), h: bottom - top - 52 }
