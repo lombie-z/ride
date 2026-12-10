@@ -1,6 +1,9 @@
 import { type Camera, HalfFloatType, type InstancedMesh, type Mesh, type Object3D, type Scene, type WebGLRenderer, WebGLRenderTarget } from 'three';
 import { ride } from '@/lib/ride';
 
+/** Whether what the press first draws (the hands, the lens blurring out, the speed blur coming in) is drawn once behind the loading screen (components/three/journey-canvas.tsx). */
+export const REHEARSE_PRESS = false;
+
 let linear: WebGLRenderTarget | null = null;
 
 /**
@@ -16,7 +19,7 @@ const WARM = { apart: 750, calm: 300, after: 10 };
  * program from the one the ride draws with, and that one is made, cold, on the first frame it's seen: 18 of the chrome city's,
  * a second and a half's stall as it was placed.
  */
-function withLights<T>(world: Object3D, work: () => T): T {
+export function withLights<T>(world: Object3D, work: () => T): T {
   const shown: Object3D[] = [];
   world.traverse((o) => {
     if (!(o as { isLight?: boolean }).isLight) return;
@@ -117,7 +120,7 @@ const renderable = (o: Object3D) => {
  * it's free, so it's paid here, one program at a time and well before the city shows, not where it first appears. Shown whatever
  * its own logic says, culling off, an instanced mesh as one instance.
  */
-function warmDraw(gl: WebGLRenderer, world: Scene, camera: Camera, mesh: Mesh, which: 0 | 1) {
+export function warmDraw(gl: WebGLRenderer, world: Scene, camera: Camera, mesh: Mesh, which: 0 | 1) {
   small ??= new WebGLRenderTarget(8, 8, { type: HalfFloatType });
   multi ??= new WebGLRenderTarget(8, 8, { type: HalfFloatType, samples: 4 });
   const undo: (() => void)[] = [];
