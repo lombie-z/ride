@@ -4,7 +4,7 @@ import { UnifrakturCook } from 'next/font/google';
 import { useEffect, useRef } from 'react';
 import { lookFromParam, RHYTHM_LOOKS } from '@/components/rhythm-looks';
 import { clamp, PIXEL, type RhythmFrame, type Stare, TEXT_SCALE } from '@/components/rhythm-looks/shared';
-import { type Circle, pressRhythm, RHYTHM, rhythm, SIGILS } from '@/lib/rhythm';
+import { type Circle, pressRhythm, RHYTHM, rhythm, runCount, SIGILS } from '@/lib/rhythm';
 import { ride } from '@/lib/ride';
 
 // The hive's run of angel numbers (lib/rhythm.ts), on a canvas of its own over the scene: its motion blur would smear
@@ -21,7 +21,7 @@ const LABEL_FOR = 1.6;
 /** A point of this run's sigil on the screen: over the upper middle, clear of the bike (as shares of the view). */
 function point(i: number, w: number, h: number) {
   const R = Math.min(w * 0.3, h * 0.25);
-  const [ux, uy] = SIGILS[rhythm.sigil].points[i];
+  const [ux, uy] = (rhythm.run ?? SIGILS[rhythm.sigil]).points[i];
   const edge = w / 2 - Math.min(w, h) * 0.11;
   return { x: (w / 2 + Math.max(-edge, Math.min(edge, ux * R * 1.25))) / w, y: (h * 0.33 + uy * R) / h };
 }
@@ -59,7 +59,7 @@ export function RhythmOverlay() {
 
   // (A canvas won't wait for a font: fetched ahead, so the first run isn't in a fallback.)
   useEffect(() => {
-    document.fonts.load(`700 40px ${blackletter.style.fontFamily}`, '123456CLICK').catch(() => {});
+    document.fonts.load(`700 40px ${blackletter.style.fontFamily}`, '123456CLICKTAP').catch(() => {});
   }, []);
 
   // A click on a circle, wherever it is: nothing else is under them.
@@ -70,7 +70,9 @@ export function RhythmOverlay() {
       let best: Circle | null = null;
       for (const c of rhythm.circles) {
         const d = Math.hypot(e.clientX - c.x * window.innerWidth, e.clientY - c.y * window.innerHeight);
-        if (d < radius * 1.5 && (!best || c.at < best.at)) best = c;
+        // (Pinned to something, it's as big as that says, and never too small for a finger.)
+        const reach = c.follow ? Math.max(c.follow().r * 1.25, 22) : radius * 1.5;
+        if (d < reach && (!best || c.at < best.at)) best = c;
       }
       if (best) pressRhythm(best);
     };
@@ -145,19 +147,21 @@ export function RhythmOverlay() {
       text.textBaseline = 'middle';
       text.lineJoin = 'round';
       const unit = Math.min(w, h);
-      const r = unit * 0.085;
+      // (Pinned to the boss's legs, it's that size, the next to land's.)
+      const pinned = rhythm.owner ? rhythm.circles[0]?.follow?.() : null;
+      const r = pinned ? pinned.r / PIXEL : unit * 0.085;
       if (rhythm.active && !was) run++;
       was = rhythm.active;
       // (The dread goes by what's landed; the run's end lets it go.)
-      gloom += ((rhythm.active ? rhythm.landed / RHYTHM.count : 0) - gloom) * Math.min(1, dt * (rhythm.active ? 5 : 2));
+      gloom += ((rhythm.active ? rhythm.landed / runCount() : 0) - gloom) * Math.min(1, dt * (rhythm.active ? 5 : 2));
       fade = rhythm.active ? 1 : Math.max(0, fade - dt / 1.1);
-      const points = Array.from({ length: RHYTHM.count }, (_, i) => {
+      const points = Array.from({ length: rhythm.owner ? 0 : runCount() }, (_, i) => {
         const p = point(i, w, h);
         return { x: p.x * w, y: p.y * h };
       });
       // (Where they stand, in shares of the view, is what a click's checked against.)
       const circles = rhythm.circles.map((c) => {
-        const p = point(c.point, w, h);
+        const p = c.follow ? c.follow() : point(c.point, w, h);
         c.x = p.x;
         c.y = p.y;
         return { point: c.point, number: c.number, x: p.x * w, y: p.y * h, left: (c.at - rhythm.clock) / RHYTHM.approach };
@@ -171,23 +175,24 @@ export function RhythmOverlay() {
         dt,
         now,
         beat: ride.drive.beat,
-        active: rhythm.active,
+        // (Pinned to the boss's legs there's no run to darken the view for, or sigil to draw: only the circles.)
+        active: rhythm.active && !rhythm.owner,
         teaching: rhythm.teaching,
         slow: rhythm.slow,
         burn: rhythm.burn,
-        landed: rhythm.landed,
+        landed: rhythm.owner ? 0 : rhythm.landed,
         gloom,
-        fade,
+        fade: rhythm.owner ? 0 : fade,
         run,
         points,
-        closed: SIGILS[rhythm.sigil].closed,
+        closed: (rhythm.run ?? SIGILS[rhythm.sigil]).closed,
         drawn: rhythm.drawn,
         circles,
         bursts: rhythm.bursts,
         pointer: ride.pointer ? { x: ride.pointer.x / PIXEL, y: ride.pointer.y / PIXEL } : null,
         label,
       };
-      const current = RHYTHM_LOOKS[look];
+      const current = RHYTHM_LOOKS[rhythm.look ?? look];
       const leftUnder = current.under(g, frame);
       // The eyes: groups in all four corners, in their shadow, opening from the corner in, staring at the middle of the view.
       if (staring > 0) {

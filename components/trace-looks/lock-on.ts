@@ -1,8 +1,8 @@
-import { TRACE } from '@/lib/trace';
+import { TRACE, trace } from '@/lib/trace';
 import { GLYPH_W, PIXEL, pixelLine, plate, prompt, type TraceFrame, type TraceLook } from './shared';
 
 // B: lock-on. A targeting HUD: hard brackets on a moving target, drawn at the very tolerance the game's checking, so what
-// you see is what you've got, closing in step as the lock builds; a thin wire back to the button, plots of the target's
+// you see is what you've got, closing in step as the lock builds; faint wires in from the view's edges, plots of the target's
 // track, a lead line showing where it's going, readouts counting up, and rulers ticking how far off it you are. One ink,
 // amber, on a black keyline so it holds against the bright sky. No glow. Round the view: hard letterbox bars, and a hard amber
 // border up each side with a speed tape in it. (Kept for the final boss, whatever becomes of the chrome city's other looks.)
@@ -10,11 +10,16 @@ import { GLYPH_W, PIXEL, pixelLine, plate, prompt, type TraceFrame, type TraceLo
 const AMBER = '#ffb300';
 const DIM = '#b87a00';
 const KEY = 'rgba(8, 5, 0, 0.92)';
+// Steering (the boss's forks): it's the pointer's now, nothing to follow, so it's another colour altogether.
+const STEER = '#5ff2ff';
+const STEER_DIM = '#2b8f9c';
+let main = AMBER;
+let dim = DIM;
 
 type Rect = [number, number, number, number];
 
 /** Fills rects in the ink with a one-pixel black keyline all round, hard. */
-function inked(g: CanvasRenderingContext2D, rects: Rect[], ink = AMBER, key = KEY) {
+function inked(g: CanvasRenderingContext2D, rects: Rect[], ink = main, key = KEY) {
   g.fillStyle = key;
   g.beginPath();
   for (const [x, y, w, h] of rects) g.rect(x - 1, y - 1, w + 2, h + 2);
@@ -66,7 +71,14 @@ function speedTapes(g: CanvasRenderingContext2D, f: TraceFrame) {
 }
 
 function draw(g: CanvasRenderingContext2D, f: TraceFrame) {
+  main = AMBER;
+  dim = DIM;
   speedTapes(g, f);
+  const steering = trace.steer && f.active;
+  if (steering) {
+    main = STEER;
+    dim = STEER_DIM;
+  }
   const cx = Math.round(f.x);
   const cy = Math.round(f.y);
 
@@ -79,7 +91,7 @@ function draw(g: CanvasRenderingContext2D, f: TraceFrame) {
     const life = 1 - b.age / TRACE.trail;
     if (life <= 0 || (f.active && Math.hypot(b.x / PIXEL - f.x, b.y / PIXEL - f.y) < f.reach)) continue;
     g.globalAlpha = (life > 0.5 ? 1 : life > 0.2 ? 0.6 : 0.3) * f.fade;
-    inked(g, [[Math.round(b.x / PIXEL) - 1, Math.round(b.y / PIXEL) - 1, 3, 3]], life > 0.5 ? AMBER : DIM);
+    inked(g, [[Math.round(b.x / PIXEL) - 1, Math.round(b.y / PIXEL) - 1, 3, 3]], life > 0.5 ? main : dim);
   }
   g.globalAlpha = 1;
 
@@ -98,12 +110,12 @@ function draw(g: CanvasRenderingContext2D, f: TraceFrame) {
         pixelLine(g, cx - 12, cy - 13, cx + 14, cy + 13);
         pixelLine(g, cx + 14, cy - 13, cx - 12, cy + 13);
         g.fill();
-        g.fillStyle = AMBER;
+        g.fillStyle = main;
         g.beginPath();
         pixelLine(g, cx - 13, cy - 13, cx + 13, cy + 13);
         pixelLine(g, cx + 13, cy - 13, cx - 13, cy + 13);
         g.fill();
-        if (Math.floor(f.now * 14) % 2 === 0) prompt(g, f, 'LOCK LOST', 20, '#0a0600', AMBER);
+        if (Math.floor(f.now * 14) % 2 === 0) prompt(g, f, 'LOCK LOST', 20, '#0a0600', main);
       }
       g.globalAlpha = 1;
     }
@@ -117,10 +129,10 @@ function draw(g: CanvasRenderingContext2D, f: TraceFrame) {
   const shaky = off ? (Math.random() < 0.5 ? 1 : -1) : 0;
   const s = Math.round(f.reach * 0.72);
   const blink = off && Math.floor(f.now * 12) % 2 === 0;
-  const ink = blink ? '#0a0600' : snap ? '#fff4d0' : AMBER;
-  inked(g, brackets(cx + shaky, cy - shaky, s, Math.max(6, Math.round(s * 0.42)), 2), ink, blink ? AMBER : KEY);
+  const ink = blink ? '#0a0600' : snap && !steering ? '#fff4d0' : main;
+  inked(g, brackets(cx + shaky, cy - shaky, s, Math.max(6, Math.round(s * 0.42)), 2), ink, blink ? main : KEY);
   // The target itself, small and solid; and where it's going, a lead line out of the box.
-  inked(g, [[cx - 1, cy - 1, 3, 3]], ink, blink ? AMBER : KEY);
+  inked(g, [[cx - 1, cy - 1, 3, 3]], ink, blink ? main : KEY);
   const last = f.trail[Math.max(0, f.trail.length - 8)];
   if (last) {
     const vx = f.x - last.x / PIXEL;
@@ -131,7 +143,7 @@ function draw(g: CanvasRenderingContext2D, f: TraceFrame) {
       const lead = out + Math.min(14, v * 0.7);
       for (const [colour, o] of [
         [KEY, 1],
-        [AMBER, 0],
+        [main, 0],
       ] as const) {
         g.fillStyle = colour;
         g.beginPath();
@@ -141,36 +153,26 @@ function draw(g: CanvasRenderingContext2D, f: TraceFrame) {
     }
   }
 
-  // Everything else hangs off the side away from the button, so the wire comes in clear of it (unless that's off the screen).
+  // Everything else hangs off the side away from the button (unless that's off the screen).
   const wide = 9 * GLYPH_W + 5;
   const room = (dir: number) => (dir > 0 ? cx + s + 14 + wide < f.w - 42 : cx - s - 14 - wide > 42);
   const away = cx >= f.bx ? 1 : -1;
   const side = room(away) ? away : -away;
 
-  // The wire back to the button: up from it, a corner cut, and across into the near side of the box (or straight up into it,
-  // right over it). Its dashes crawl out to the target.
-  const bx = Math.round(f.bx);
-  const by = Math.round(f.by);
-  const crawl = 4 - (Math.floor(f.now * 18) % 4);
-  const wires: [number, number, number, number, number][] = [];
-  if (Math.abs(cx - bx) <= s + 4) {
-    wires.push([bx, by, bx, cy + (by > cy ? s + 9 : -s - 9), 2]);
-  } else {
-    const near = cx > bx ? cx - s - 2 : cx + s + 2;
-    const cut = Math.min(8, Math.abs(cy - by), Math.abs(near - bx));
-    const knee = near > bx ? bx + cut : bx - cut;
-    const kneeY = cy > by ? cy - cut : cy + cut;
-    wires.push([bx, by, bx, kneeY, 2], [bx, kneeY, knee, cy, 1], [knee, cy, near, cy, 2]);
-  }
-  g.fillStyle = 'rgba(8, 5, 0, 0.6)';
+  // The wires in from the view's edges, faint, to the box's sides. Their dashes crawl in to the target.
+  const crawl = Math.floor(f.now * 18) % 4;
+  const wires: [number, number, number, number][] = [
+    [0, cy, cx - s - 2, cy],
+    [f.w, cy, cx + s + 2, cy],
+    [cx, 0, cx, cy - s - 9],
+    [cx, f.h, cx, cy + s + 9],
+  ];
+  g.globalAlpha = 0.35;
+  g.fillStyle = main;
   g.beginPath();
-  for (const [x0, y0, x1, y1] of wires) pixelLine(g, x0 + 1, y0 + 1, x1 + 1, y1 + 1);
+  for (const [x0, y0, x1, y1] of wires) pixelLine(g, x0, y0, x1, y1, 2, crawl);
   g.fill();
-  g.fillStyle = AMBER;
-  g.beginPath();
-  for (const [x0, y0, x1, y1, every] of wires) pixelLine(g, x0, y0, x1, y1, every, crawl);
-  g.fill();
-  inked(g, [[bx - 2, by - 2, 5, 5]]);
+  g.globalAlpha = 1;
 
   // Tracking error: a ruler over the box and one down its far side, a tick on each at how far off it the pointer is.
   const ex = Math.max(-1, Math.min(1, (f.px - f.x) / f.reach));
@@ -183,14 +185,14 @@ function draw(g: CanvasRenderingContext2D, f: TraceFrame) {
     [rulerX, cy - s, 1, s * 2 + 1],
     [rulerX - 2, cy, 5, 1],
   ];
-  inked(g, rules, DIM);
+  inked(g, rules, dim);
   inked(
     g,
     [
       [cx + Math.round(ex * s) - 1, rulerY - 3, 3, 3],
       [rulerX + side * 2 - 1, cy + Math.round(ey * s) - 1, 3, 3],
     ],
-    off ? '#fff4d0' : AMBER
+    off ? '#fff4d0' : main
   );
 
   // How far it's locked: ten blocks under the box, its width.
@@ -200,8 +202,22 @@ function draw(g: CanvasRenderingContext2D, f: TraceFrame) {
   g.fillStyle = KEY;
   g.fillRect(barX - 1, barY - 1, cell * 10 + 1, 5);
   for (let i = 0; i < 10; i++) {
-    g.fillStyle = i < step ? AMBER : 'rgba(255, 179, 0, 0.3)';
+    g.fillStyle = i < step ? main : steering ? 'rgba(95, 242, 255, 0.3)' : 'rgba(255, 179, 0, 0.3)';
     g.fillRect(barX + i * cell, barY, cell - 1, 3);
+  }
+
+  // Steering: arrows either side for which way it goes, and it says whose it is.
+  if (steering) {
+    const arrow = (dir: number) => {
+      const x = cx + dir * (s + 7);
+      const rects: Rect[] = [];
+      for (let i = 0; i < 5; i++) rects.push([x + dir * i, cy - (4 - i), 2, (4 - i) * 2 + 1]);
+      inked(g, rects);
+    };
+    arrow(-1);
+    arrow(1);
+    prompt(g, f, 'YOU STEER', s + 14, main);
+    return false;
   }
 
   // The readouts.
@@ -209,8 +225,20 @@ function draw(g: CanvasRenderingContext2D, f: TraceFrame) {
   const lines = off
     ? ['NO TRACK', `ERR  ${pad(error)}`, `LOCK ${pad(f.built * 100)}%`]
     : [f.built >= 1 ? 'LOCKED' : `LOCK ${pad(f.built * 100)}%`, `ERR  ${pad(error)}`, `SPD  ${pad(f.speed)}`];
-  plate(g, f, lines, side > 0 ? rulerX + 8 : rulerX - 8 - wide, cy - s, blink ? '#0a0600' : AMBER, blink ? AMBER : undefined);
-  if (f.teaching) prompt(g, f, off ? 'HOLD THE POINTER IN THE BRACKETS' : 'KEEP IT IN THE BRACKETS', s + 14, off ? '#fff4d0' : AMBER);
+  plate(g, f, lines, side > 0 ? rulerX + 8 : rulerX - 8 - wide, cy - s, blink ? '#0a0600' : main, blink ? main : undefined);
+  if (trace.back && !f.teaching) prompt(g, f, 'FOLLOW IT AGAIN', s + 14, '#fff4d0');
+  if (f.teaching)
+    prompt(
+      g,
+      f,
+      off
+        ? window.matchMedia('(pointer: coarse)').matches
+          ? 'HOLD YOUR FINGER IN THE BRACKETS'
+          : 'HOLD THE POINTER IN THE BRACKETS'
+        : 'KEEP IT IN THE BRACKETS',
+      s + 14,
+      off ? '#fff4d0' : main
+    );
   return false;
 }
 

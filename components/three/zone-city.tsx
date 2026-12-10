@@ -19,9 +19,9 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { course, legToWorld, type Shot, ZONES } from '@/lib/course';
-import { doorOpen, hallShown, placeBulkhead } from '@/lib/doors';
+import { coreRoadLength, doorOpen, hallShown, placeBulkhead } from '@/lib/doors';
 import { NO_MIRROR_LAYER } from '@/lib/journey';
-import { LAB_DOOR, leftBehind, MUCKY, ride, setZonePaths, skipped } from '@/lib/ride';
+import { coreSkipped, LAB_DOOR, leftBehind, MUCKY, ride, setZonePaths, skipped } from '@/lib/ride';
 import { hallSink, loadSectionRoad, sections as roadSections, spliceCore } from '@/lib/sections';
 import { sunsetEnvMap, zoneEnvMap } from './bike';
 import { DRACO_PATH } from './biome';
@@ -400,7 +400,8 @@ function ZoneCity({ k, src }: { k: number; src: string }) {
     const g = group.current;
     const leg = course.legs[k];
     if (!g || !leg.ready) return;
-    g.visible = leg.placed && (k === ride.zone || k === ride.zone - 1) && !leftBehind(k);
+    // (The core's chamber's dropped in the mist, on the boss's run: art/boss/SITE.md.)
+    g.visible = leg.placed && (k === ride.zone || k === ride.zone - 1) && !leftBehind(k) && !(k === 4 && ride.drive.s - leg.at >= roadSections.boss.drop);
     if (!g.visible) return;
     g.position.copy(leg.origin);
     g.rotation.set(0, leg.yaw, 0);
@@ -427,7 +428,7 @@ function ZoneCity({ k, src }: { k: number; src: string }) {
       // Each section only while it can be seen: one's walls hide the next until its door's opening.
       const u = ride.drive.s - leg.at;
       // (Where the chamber's mouth stands, short of the road's end: art/core/kit.py MOUTH.)
-      const mouth = (leg.in?.length ?? 0) - 130;
+      const mouth = coreRoadLength() - 130;
       const shown: Record<string, boolean> = {
         Gate: u < 170,
         Lab: u < LAB_DOOR + 40,
@@ -505,7 +506,7 @@ export function ZoneCityLoader({ k }: { k: number }) {
   const [src, setSrc] = useState<string | null>(null);
   const asked = useRef(false);
   useFrame(() => {
-    if (asked.current || ride.mount < 0.5 || skipped(k)) return;
+    if (asked.current || ride.mount < 0.5 || skipped(k) || (k === 4 && coreSkipped())) return;
     if (k > 1 && !(ride.zone > k - 1 || (ride.zone === k - 1 && ride.transition.placed))) return;
     asked.current = true;
     const target = url(k);

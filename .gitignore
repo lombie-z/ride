@@ -62,3 +62,6 @@ art/renders/sections/
 art/renders/memory-game.png
 art/renders/rhythm-*.png
 art/renders/trace-options.png
+
+# The boss blockout stills and contact sheet: rebuilt by art/boss/blockout.py and sheet.py
+art/renders/boss/

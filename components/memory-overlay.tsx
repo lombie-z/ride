@@ -74,7 +74,12 @@ function beep(freq: number, seconds: number, level = 0.07, wave: OscillatorType 
 function playEvents() {
   for (const e of memory.events) {
     if (e.type === 'tone') beep(PENTA[e.truth], 0.22);
-    else if (e.type === 'twist') beep(90, 0.09, 0.05, 'sawtooth', 0, 160);
+    else if (e.type === 'cue') {
+      // The cue coming up: a chirp for what to track, a rising one for chroma and a falling one for sigils.
+      const chroma = RULES[memory.rule].truth === 'chroma';
+      beep(chroma ? 392 : 784, 0.07, 0.05);
+      beep(chroma ? 784 : 392, 0.11, 0.05, 'square', 0.08);
+    } else if (e.type === 'twist') beep(90, 0.09, 0.05, 'sawtooth', 0, 160);
     else if (e.type === 'locked') beep(70, 0.05, 0.04);
     else if (e.type === 'go') {
       beep(523, 0.06, 0.05);
@@ -633,10 +638,105 @@ export function MemoryOverlay() {
         }
       }
 
-      // The one line: what to hold on to. All the telling there is, bar the pointer on the first press ever.
+      // The one line: what to hold on to. Chroma's word is spelt in its colours, sigils' in plain white. Each round's cue lands on it.
       const row = (css * 1.42) / pixel;
       const pip = Math.max(2, Math.round(css / pixel) - 1);
-      if (!ended) label(`ENCRYPTION: ${TRUTHS[RULES[m.rule].truth]}`, cx, cy - pitch - half - row * 1.05, css * 1.15, look.ink);
+      const truth = RULES[m.rule].truth;
+      const word = TRUTHS[truth];
+      const wordInk = (i: number) => (truth === 'chroma' ? CHROMAS[i % CHROMAS.length].hex : WHITE);
+      const prefix = 'ENCRYPTION: ';
+      const lineY = cy - pitch - half - row * 1.05;
+      const lineCss = css * 1.15;
+      /** A word in lettering, centred on (x, y) in pixels, each letter its own ink. */
+      const spell = (words: string, x: number, y: number, fontCss: number, inkOf: (i: number) => string) => {
+        const font = Math.round(fontCss / textPx);
+        text.font = `${font}px ${print}`;
+        text.textAlign = 'left';
+        const X = (x * pixel) / textPx - text.measureText(words).width / 2;
+        const Y = (y * pixel) / textPx;
+        text.lineWidth = Math.max(3, font * 0.34);
+        text.strokeStyle = 'rgba(0, 8, 3, 0.95)';
+        text.strokeText(words, X, Y);
+        for (let i = 0; i < words.length; i++) {
+          text.fillStyle = inkOf(i);
+          text.fillText(words[i], X + text.measureText(words.slice(0, i)).width, Y);
+        }
+      };
+      const cueing = m.phase === 'show' && m.phaseT < m.cue;
+      if (cueing) {
+        // What to track, across the middle of the view: a band opens, the word decrypts, what it means runs under it (the sigils with no colour,
+        // or the colours with no sigils). Then the band shuts and the word flies up into the line above the cross.
+        const u = m.phaseT;
+        const closing = Math.max(0, (u - (m.cue - 0.24)) / 0.24);
+        const ease = (t: number) => t * t * (3 - 2 * t);
+        const shut = ease(closing);
+        const wordCss = Math.min(css * 3.4, window.innerWidth * 0.14);
+        const wordH = wordCss / pixel;
+        const glyph = Math.max(1, Math.floor(Math.min((w * 0.7) / 53, (h * 0.34) / 9 / 2.4)));
+        const gap = glyph * 2;
+        const body = wordH + glyph * 2 + glyph * 9;
+        const tall = Math.round((body + 12) * ease(Math.min(1, u / 0.14)) * (1 - shut));
+        const top = cy - body / 2;
+        if (tall > 0) {
+          const y0 = Math.round(cy - tall / 2);
+          g.fillStyle = 'rgba(1, 6, 3, 0.93)';
+          g.fillRect(0, y0, w, tall);
+          g.fillStyle = 'rgba(0, 0, 0, 0.3)';
+          for (let y = y0; y < y0 + tall; y += 2) g.fillRect(0, y, w, 1);
+          g.fillStyle = look.frame;
+          g.fillRect(0, y0, w, 1);
+          g.fillRect(0, y0 + tall - 1, w, 1);
+          // Blocks of light running out along its edges.
+          g.fillStyle = look.spark;
+          for (let i = 0; i < 6; i++) {
+            const run = ((now * (0.5 + hash(i) * 0.7) + hash(i * 3.3)) % 1) * (w / 2);
+            const edge = i % 2 ? y0 : y0 + tall - 2;
+            g.fillRect(Math.round(cx + run), edge, 3, 2);
+            g.fillRect(Math.round(cx - run - 3), edge, 3, 2);
+          }
+          // What it means. (A scan running along them, so the eye goes to the row.)
+          if (truth === 'sigil' || truth === 'chroma') {
+            const face = glyph * 9;
+            const across = face * 5 + gap * 4;
+            const scan = Math.floor(u * 9) % 5;
+            g.save();
+            g.beginPath();
+            g.rect(0, y0 + 1, w, Math.max(0, tall - 2));
+            g.clip();
+            for (let i = 0; i < 5; i++) {
+              if (u < 0.08 + i * 0.045) continue;
+              const x = Math.round(cx - across / 2 + i * (face + gap));
+              const y = Math.round(top + wordH + glyph * 2);
+              if (truth === 'chroma') {
+                g.fillStyle = i === scan ? WHITE : INK;
+                g.fillRect(x - 1, y - 1, face + 2, face + 2);
+                g.fillStyle = CHROMAS[i].hex;
+                g.fillRect(x, y, face, face);
+              } else {
+                const rows = SIGILS[i].rows;
+                g.fillStyle = i === scan ? WHITE : look.ink;
+                for (let r = 0; r < 9; r++) {
+                  for (let c = 0; c < 9; c++) if (rows[r][c] === '#') g.fillRect(x + c * glyph, y + r * glyph, glyph, glyph);
+                }
+              }
+            }
+            g.restore();
+          }
+        }
+        // The word, its letters settling one by one, then up to its place in the line.
+        const settled = Math.floor(Math.min(1, Math.max(0, (u - 0.06) / (m.cue * 0.38))) * word.length);
+        const shown = [...word].map((c, i) => (i < settled ? c : '#%/=+*'[Math.floor(hash(i + Math.floor(now * 22)) * 6)])).join('');
+        text.font = `${Math.round(lineCss / textPx)}px ${print}`;
+        const inLine = (text.measureText(prefix).width * textPx) / pixel / 2;
+        spell(shown, cx + inLine * shut, top + wordH / 2 + (lineY - (top + wordH / 2)) * shut, wordCss + (lineCss - wordCss) * shut, (i) =>
+          i < settled ? wordInk(i) : look.ink
+        );
+      } else if (!ended) {
+        // (Just landed, the line's lit a moment.)
+        const landed = m.phase === 'show' ? Math.max(0, 1 - (m.phaseT - m.cue) / 0.4) : 0;
+        const line = `${prefix}${word}`;
+        spell(line, cx, lineY, lineCss, (i) => (landed > 0 && Math.floor(landed * 8) % 2 ? WHITE : i < prefix.length ? look.ink : wordInk(i - prefix.length)));
+      }
 
       // Under the cross: the order so far and the wrong answers left; the clock.
       const n = m.sequence.length;

@@ -5,8 +5,8 @@ import { hash, PIXEL, pixelDisc, prompt, type TraceFrame, type TraceLook } from 
 // necking and breaking into droplets that sag and fall. It builds by taking up more beads, a ring of them round it. Off the
 // point the reflection goes oxide red; lost, the bead bursts. Round the view, mercury pools in from the edges of the glass.
 
-type Palette = { sky: string; glow: string; line: string; low: string; warm: string; key: string };
-const SUNSET: Palette = { sky: '#fff6e8', glow: '#ffc49c', line: '#1d1826', low: '#57465a', warm: '#f58a58', key: 'rgba(12, 9, 16, 0.92)' };
+export type Palette = { sky: string; glow: string; line: string; low: string; warm: string; key: string };
+export const SUNSET: Palette = { sky: '#fff6e8', glow: '#ffc49c', line: '#1d1826', low: '#57465a', warm: '#f58a58', key: 'rgba(12, 9, 16, 0.92)' };
 const OXIDE: Palette = { sky: '#ffb09a', glow: '#e0432c', line: '#190406', low: '#5c0f12', warm: '#a81f1a', key: 'rgba(16, 3, 4, 0.95)' };
 
 /** What a chrome ball shows at height v down it (-1 to 1): sky, a hard dark horizon, the ground lit warm from under. */
@@ -18,7 +18,7 @@ function band(p: Palette, v: number) {
   return p.warm;
 }
 
-function bead(g: CanvasRenderingContext2D, x: number, y: number, R: number, p: Palette, wobble: number) {
+export function bead(g: CanvasRenderingContext2D, x: number, y: number, R: number, p: Palette, wobble: number) {
   const ax = 1 + wobble;
   const ay = 1 - wobble;
   const cx = Math.round(x);
@@ -48,11 +48,12 @@ function bead(g: CanvasRenderingContext2D, x: number, y: number, R: number, p: P
   g.fillRect(cx - Math.round(R * 0.42), cy - Math.round(R * 0.58), hi + 1, hi);
 }
 
-type Stamp = { x: number; y: number; r: number };
+export type Stamp = { x: number; y: number; r: number };
 const stamps: Stamp[] = [];
+const own = stamps;
 
 /** The thread and its droplets as discs: run together in layers, from the keyline in, they merge like a liquid. */
-function layStamps(g: CanvasRenderingContext2D, p: Palette, alpha: number) {
+export function layStamps(g: CanvasRenderingContext2D, p: Palette, alpha: number, stamps: Stamp[] = own) {
   g.globalAlpha = alpha;
   g.fillStyle = p.key;
   g.beginPath();

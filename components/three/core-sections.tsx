@@ -27,7 +27,7 @@ import { smoothstep } from '@/lib/journey';
 import { look } from '@/lib/look';
 import { ride, startAt } from '@/lib/ride';
 import { sectionImpact } from '@/lib/section-audio';
-import { SECTION_TABLE, type SectionId, sectionAt, sections } from '@/lib/sections';
+import { SECTION_TABLE, type SectionId, sectionAt, sections, stairAir } from '@/lib/sections';
 import { zoneEnvMap } from './bike';
 import { DRACO_PATH } from './biome';
 import { precompile } from './precompile';
@@ -54,7 +54,7 @@ const CORE_KINDS = ['Panel', 'Red', 'Led', 'Screen', 'Code', 'Heart', 'Fluid', '
 const GLOWS = ['Panel', 'Red', 'Led', 'Screen', 'Code', 'Heart', 'Fluid'];
 
 let loader: GLTFLoader | null = null;
-const gltf = () => {
+export const gltf = () => {
   if (!loader) {
     const draco = new DRACOLoader();
     draco.setDecoderPath(DRACO_PATH);
@@ -121,7 +121,7 @@ function intoCells(root: Object3D, id: SectionId) {
 }
 
 /** Everything it holds on the GPU, as it's dropped. */
-function dispose(root: Object3D) {
+export function dispose(root: Object3D) {
   const textures = new Set<Texture>();
   const materials = new Set<Material>();
   root.traverse((o) => {
@@ -189,9 +189,20 @@ async function loadMovers(stair: Object3D, env: Texture) {
   return movers;
 }
 
+/** A failing lamp's light, 0 to 1, by the time: long on, cut out in fits, none in step with another. */
+function failing(t: number, seed: number) {
+  const slow = Math.sin(t * 1.3 + seed * 2.1) + Math.sin(t * 2.9 + seed * 5.3);
+  if (slow > 0.9) return 0.04;
+  const fast = Math.sin(t * 31 + seed * 3.7) * Math.sin(t * 17 + seed);
+  return slow > 0.45 && fast > 0 ? 0.15 : 0.82 + 0.18 * fast;
+}
+
 type Held = {
   root: Group;
   movers: Mover[];
+  flick: MeshStandardMaterial[];
+  /** All its materials, whose share of the core's reflection goes by the stairwell's air. */
+  surfaces: MeshStandardMaterial[];
   stump: Object3D | null;
   door: Object3D | null;
   wheel: Object3D | null;
@@ -212,6 +223,21 @@ async function loadSection(id: SectionId, gl: WebGLRenderer, camera: Camera, wor
   root.add(scene);
   const door = scene.getObjectByName('City5BulkheadDoor') ?? null;
   const lamps: MeshStandardMaterial[] = [];
+  // (The stairwell's failing lamps, art/core/stair.py's `Flick` materials: flickered here, each its own way.)
+  const flick = new Set<MeshStandardMaterial>();
+  const surfaces = new Set<MeshStandardMaterial>();
+  scene.traverse((o) => {
+    const m = (o as Mesh).material as MeshStandardMaterial | undefined;
+    if (!m) return;
+    if (id === 'stair') {
+      m.userData.env ??= m.envMapIntensity;
+      surfaces.add(m);
+    }
+    if (m.name.includes('Flick')) {
+      m.userData.lit ??= m.emissiveIntensity;
+      flick.add(m);
+    }
+  });
   let wheel: Object3D | null = null;
   door?.traverse((o) => {
     const m = (o as Mesh).material as MeshStandardMaterial | undefined;
@@ -231,6 +257,8 @@ async function loadSection(id: SectionId, gl: WebGLRenderer, camera: Camera, wor
   return {
     root,
     movers,
+    flick: [...flick],
+    surfaces: [...surfaces],
     stump: scene.getObjectByName('City5stair_flight_torni') ?? scene.getObjectByName('City5stair_flight_torn.i') ?? null,
     door,
     wheel,
@@ -297,7 +325,7 @@ export function CoreSections() {
       });
   };
 
-  useFrame((_, delta) => {
+  useFrame(({ clock }, delta) => {
     if (!sections.spliced) return;
     const leg = course.legs[4];
     const placed = ride.zone === 4 && leg.placed;
@@ -324,6 +352,9 @@ export function CoreSections() {
     if (a) a.root.visible = doorOpen(1) > 0 || sectionAt(u) === 'stair';
     if (b) b.root.visible = u >= flood.from;
     if (a?.root.visible) {
+      for (const [i, m] of a.flick.entries()) m.emissiveIntensity = (m.userData.lit as number) * failing(clock.elapsedTime, i);
+      const env = stairAir(u)?.env ?? 1;
+      for (const m of a.surfaces) m.envMapIntensity = (m.userData.env as number) * env;
       for (const m of a.movers) {
         const t = Math.min(1, Math.max(0, (u - m.from) / (m.to - m.from)));
         if (m.asset === 'debris_set') m.root.visible = t > 0 && t < 1;

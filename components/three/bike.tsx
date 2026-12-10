@@ -23,6 +23,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
+import { boss } from '@/lib/boss';
 import { courseAt, courseCurve, ZONES } from '@/lib/course';
 import { belowVisible, journey, NO_MIRROR_LAYER, smoothstep } from '@/lib/journey';
 import { anchors, bikeReady, CRUISE, muckUnder, ride, road, skipped } from '@/lib/ride';
@@ -530,7 +531,8 @@ export function Bike() {
         // (And over the dunes, or off them: its nose following its line.)
         b.position.y += rise.current + ride.drive.y;
         b.rotation.z = ride.drive.pitch;
-        b.rotation.y = p.yaw;
+        // (On the boss's ring it slides into the bend, so the dash stays in the look's shot: lib/boss.ts.)
+        b.rotation.y = p.yaw + boss.view.slide * boss.view.w;
         // Leaning into the bend as it takes it.
         // (Into a right-hand bend it leans right: its +x roll, as the yaw is applied first.)
         const lean = -Math.atan((speed * speed * courseCurve(s)) / 9.8);

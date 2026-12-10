@@ -1,0 +1,925 @@
+'use client';
+
+import { useFrame, useThree } from '@react-three/fiber';
+import { useEffect, useRef } from 'react';
+import {
+  BackSide,
+  Box3,
+  BoxGeometry,
+  Color,
+  type Group,
+  type InstancedMesh,
+  type Material,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  type MeshStandardMaterial,
+  type Object3D,
+  PMREMGenerator,
+  Quaternion,
+  Scene,
+  type Texture,
+  Vector3,
+  type WebGLRenderer,
+} from 'three';
+import { type BossView, boss, bossGroup, bossScene, definePhase, PHASE_TABLE, showGroup } from '@/lib/boss';
+import { bossSound, preloadBossSound } from '@/lib/boss-audio';
+import { bossCue } from '@/lib/boss-cue';
+import { bossHands, TAKE } from '@/lib/boss-hands';
+import { course } from '@/lib/course';
+import { smoothstep } from '@/lib/journey';
+import { ride } from '@/lib/ride';
+import { type RunEvent, ring } from '@/lib/ring';
+import { sections } from '@/lib/sections';
+import { Flip } from './boss-flip';
+import { BossHands } from './boss-hands';
+import { precompile } from './precompile';
+import { RunDress } from './run-dress';
+
+// The run-in (art/boss/SITE.md, concept-boss-alarm-run, concept-boss-armoury): the gates and traps in the RunMoving group scrubbed by boss.u from ring.run.events, their sparks, steam and sound;
+// the boost that sparks and barely works (ride.boostPress: no ghost, a lurch of 10 m and a lockout); the armoury's halt, the weapons let down on hoists to be taken, the shutter, and the exit
+// shutter blown off as the ride bursts through. Registered with definePhase and drawn from here, in the core's frame: boss-scene's group. The hands are components/three/boss-hands.tsx.
+
+/** The boost that fails. */
+const MISFIRE = { metres: 10, seconds: 0.16, lockout: 1.5, kickFov: 7 };
+/** How hard it stops for the armoury (m/s²), rather than the doors' long last creep. */
+const HALT = 13;
+const SPIRAL_VIEW: BossView = { look: 15, fov: 84, pitch: 6.5 };
+/** How long the weapons are held out before it takes them for you (s). */
+const AUTO_TAKE = 4.5;
+const SHUTTER = { rise: 8, seconds: 1, after: 0.4 };
+/** How far short of the exit shutter it goes (m), and how far it's flung (m/s). */
+const BLOW = { short: 15, speed: 68, burst: 42 };
+
+const SOUNDS = [
+  'gate-slam-1',
+  'gate-slam-2',
+  'gate-slam-3',
+  'floor-trap-1',
+  'floor-trap-2',
+  'hydraulic-hiss-1',
+  'hydraulic-hiss-2',
+  'boost-sparks-1',
+  'boost-sparks-2',
+  'boost-sparks-3',
+  'arc-crack',
+  'shutter-roll',
+  'collapse-burst',
+  'ram-impact-2',
+  'alarm-evacuate-loop',
+  'flame-burst-1',
+  'taser-crackle-1',
+];
+
+type State = 'ride' | 'brake' | 'offer' | 'taking' | 'raised' | 'go' | 'blown';
+
+const run = {
+  state: 'ride' as State,
+  t: 0,
+  jumpLeft: 0,
+  lockout: 0,
+  idle: 0,
+  /** Seconds since the exit shutter went, -1 before. */
+  blown: -1,
+  shake: 0,
+  shutter: -1,
+  soundIndex: 0,
+  evacuate: null as (() => void) | null,
+  /** Things to do on the next frame in the component, where the flipbooks are. */
+  fx: [] as ((clock: number) => void)[],
+  skid: 0,
+};
+
+const pick = (name: string, n: number) => `${name}-${(run.soundIndex++ % n) + 1}`;
+
+function resetRun() {
+  Object.assign(run, { state: 'ride', t: 0, jumpLeft: 0, lockout: 0, idle: 2, blown: -1, shake: 0, shutter: -1, skid: 0 });
+  run.fx.length = 0;
+  Object.assign(bossHands, { held: false, pose: 'bars' });
+  Object.assign(bossHands.take, { drop: 0, t: -1 });
+}
+
+function stopAlarmVoice() {
+  run.evacuate?.();
+  run.evacuate = null;
+}
+
+// --- The road ------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+/** A place on the run's line, in the core's frame in three's axes. */
+function runPoint(u: number, out: Vector3) {
+  const r = ring.run;
+  const last = r.points.length - 1;
+  const f = Math.min(last - 0.001, Math.max(0, ((u - r.s0) / r.length) * last));
+  const a = Math.floor(f);
+  const t = f - a;
+  const p = r.points;
+  return out.set(p[a][0] + (p[a + 1][0] - p[a][0]) * t, r.heights[a] + (r.heights[a + 1] - r.heights[a]) * t, -(p[a][1] + (p[a + 1][1] - p[a][1]) * t));
+}
+
+// --- The moving pieces -----------------------------------------------------------------------------------------------------------------------------------------------------
+
+type Mover = { mesh: InstancedMesh; index: number; rest: Matrix4 };
+type Piece = { event: RunEvent; last: number; long: Mover[]; short: Mover[]; floor: Mover[]; plate: Mover[]; at: Vector3 };
+type Pieces = {
+  group: Object3D;
+  list: Piece[];
+  kerb: Object3D | null;
+  kerbStood: Quaternion;
+  /** The kerb plate's time on its fall (s), as last posed. */
+  kerbT: number;
+  shutter: Object3D | null;
+  exit: Object3D | null;
+  shutterY: number;
+  exitAt: Vector3;
+};
+
+const LONG_TRAVEL = 8;
+const LEAF = { longRake: (2 * Math.PI) / 180, shortRake: (-2.2 * Math.PI) / 180 };
+const TRAP_LIFT = (24 * Math.PI) / 180;
+
+/** art/boss/assets/alarm_gate_slam.py's fall: how far it's come down and how raked, falling hard, landing at tl, two short bounces. */
+function fall(t: number, ts: number, tl: number, bounce: number): [number, number] {
+  if (t <= ts) return [0, 0];
+  if (t <= tl) {
+    const u = (t - ts) / (tl - ts);
+    return [LONG_TRAVEL * u * u, Math.sin(Math.PI * u)];
+  }
+  const v = t - tl;
+  if (v < 0.055) return [LONG_TRAVEL - bounce * 4 * (v / 0.055) * (1 - v / 0.055), 0];
+  if (v < 0.09) {
+    const w = (v - 0.055) / 0.035;
+    return [LONG_TRAVEL - 0.2 * bounce * 4 * w * (1 - w), 0];
+  }
+  return [LONG_TRAVEL, 0];
+}
+
+/** art/boss/assets/alarm_floor_trap.py's pose: flat, up with a kick, over, settled. */
+function trapLift(t: number) {
+  if (t < 0.08) return 0;
+  if (t < 0.5) {
+    const k = (t - 0.08) / 0.42;
+    return 1.08 * (1 - (1 - k) ** 3);
+  }
+  if (t < 0.72) {
+    const k = (t - 0.5) / 0.22;
+    return 1.08 - 0.08 * (k * k * (3 - 2 * k));
+  }
+  return 1;
+}
+
+const box = new Box3();
+const size = new Vector3();
+const here = new Vector3();
+const each = new Matrix4();
+
+function kindOf(mesh: InstancedMesh) {
+  const name = (mesh.material as Material).name ?? '';
+  const g = mesh.geometry;
+  if (!g.boundingBox) g.computeBoundingBox();
+  box.copy(g.boundingBox as Box3).getSize(size);
+  if (/GateGlowMist/.test(name)) return size.y > 5 ? 'curtain' : 'floor';
+  if (/GateLit/.test(name)) {
+    if (size.y > 20) return null;
+    return size.z > 6 ? 'long' : 'short';
+  }
+  if (/TrapLitWet/.test(name)) return (g.boundingBox as Box3).min.y < -2 ? 'plate' : null;
+  return null;
+}
+
+/** Finds the pieces by where they stand: the glb's instances are re-split into cells, so its order's no guide. */
+function gatherPieces(): Pieces | null {
+  const moving = bossGroup('RunMoving');
+  const armoury = bossGroup('Armoury');
+  if (!moving || !armoury || !ring.ready) return null;
+  const list: Piece[] = ring.run.events.map((event) => ({
+    event,
+    last: -1,
+    long: [],
+    short: [],
+    floor: [],
+    plate: [],
+    at: runPoint(event.s, new Vector3()),
+  }));
+  moving.traverse((o) => {
+    const mesh = o as InstancedMesh;
+    if (!mesh.isInstancedMesh) return;
+    const kind = kindOf(mesh);
+    if (!kind) return;
+    const isGate = kind !== 'plate';
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, each);
+      here.setFromMatrixPosition(each);
+      let best: Piece | null = null;
+      let far = 30;
+      for (const p of list) {
+        if ((p.event.kind === 'gate') !== isGate) continue;
+        const d = here.distanceTo(p.at);
+        if (d < far) {
+          far = d;
+          best = p;
+        }
+      }
+      if (!best) continue;
+      const mover = { mesh, index: i, rest: each.clone() };
+      if (kind === 'long' || kind === 'curtain') best.long.push(mover);
+      else if (kind === 'short') best.short.push(mover);
+      else if (kind === 'floor') best.floor.push(mover);
+      else best.plate.push(mover);
+    }
+    // (They move 8 m: the camera's not to leave out what's come down into view.)
+    if (mesh.boundingSphere) mesh.boundingSphere.radius += 10;
+  });
+  const kerb = bossGroup('Run')?.getObjectByName('City5alarm_kerb_platei') ?? null;
+  const shutter = armoury.getObjectByName('City5armoury_shutteri') ?? null;
+  const exit = armoury.getObjectByName('City5armoury_exit_shutteri') ?? null;
+  return {
+    group: moving,
+    list,
+    kerb,
+    kerbStood: kerb ? kerb.quaternion.clone() : new Quaternion(),
+    kerbT: Number.NEGATIVE_INFINITY,
+    shutter,
+    exit,
+    shutterY: shutter?.position.y ?? 0,
+    exitAt: exit ? exit.position.clone() : new Vector3(),
+  };
+}
+
+const d0 = new Matrix4();
+const m0 = new Matrix4();
+const m1 = new Matrix4();
+const local = new Vector3();
+const place = new Vector3();
+
+function setMover(m: Mover, delta: Matrix4) {
+  m.mesh.setMatrixAt(m.index, m0.multiplyMatrices(m.rest, delta));
+  m.mesh.instanceMatrix.needsUpdate = true;
+}
+
+// The plate over the bridge's kerb (art/boss/assets/alarm_kerb_plate.py): the glb has it standing on its hinge, across the road; a moment into the alarm it falls toward the rider and bangs down as the ramp for the leap.
+const KERB = { stow: (92 * Math.PI) / 180, after: 0.45, fell: 0.28, length: 9.1, across: 4.6, rise: 1.4 };
+const KERB_AXIS = new Vector3(0, 0, 1);
+const kerbTurn = new Quaternion();
+
+/** The clip's angle off flat, `t` s into its fall. */
+function kerbAngle(t: number) {
+  if (t <= 0) return KERB.stow;
+  if (t < KERB.fell) return KERB.stow * (1 - (t / KERB.fell) ** 2);
+  const v = t - KERB.fell;
+  if (v < 0.075) return ((5 * Math.PI) / 180) * 4 * (v / 0.075) * (1 - v / 0.075);
+  if (v < 0.12) return ((1.2 * Math.PI) / 180) * 4 * ((v - 0.075) / 0.045) * (1 - (v - 0.075) / 0.045);
+  return 0;
+}
+
+function poseKerb(pieces: Pieces, fx: Fx | null, clock: number) {
+  const { kerb } = pieces;
+  if (!kerb) return;
+  // (Before the alarm, stood; a start link past it, long down.)
+  const t = boss.alarm < 0 ? -1 : Math.min(1, boss.alarm - KERB.after);
+  const was = pieces.kerbT;
+  if (t === was) return;
+  pieces.kerbT = t;
+  kerb.quaternion.copy(pieces.kerbStood).multiply(kerbTurn.setFromAxisAngle(KERB_AXIS, KERB.stow - kerbAngle(t)));
+  if (was >= 0 && was < KERB.fell && t >= KERB.fell) {
+    bossSound('gate-slam-2', { level: 0.9 });
+    bossSound('floor-trap-2', { level: 0.6 });
+    run.shake = Math.max(run.shake, 0.3);
+    if (!fx) return;
+    // Off the corners of its far edge, on the deck, and dust from under it.
+    for (const z of [-KERB.across, KERB.across]) {
+      place.set(-KERB.length, -KERB.rise, z).applyQuaternion(kerb.quaternion).add(kerb.position);
+      fx.sparks.spawn(clock, place.x, place.y, place.z, 0, 1, 0, 7, 7, 1);
+      fx.dust.spawn(clock, place.x, place.y, place.z, 0, 1, 0, 7, 9, 0.5);
+    }
+  }
+}
+
+/** What the world's flipbooks are, for what happens along the road. */
+type Fx = { sparks: Flip; steam: Flip; dust: Flip; arcs: Flip; all: Flip[] };
+
+/** A leaf's foot corner (its own frame), in the core's frame, now. */
+function onLeaf(m: Mover | undefined, x: number, y: number, z: number, out: Vector3) {
+  if (!m) return out.setScalar(0);
+  m.mesh.getMatrixAt(m.index, m1);
+  return out.set(x, y, z).applyMatrix4(m1);
+}
+
+function gateSlam(p: Piece, fx: Fx, clock: number) {
+  const SPARK = 8.5;
+  const corners: [Mover | undefined, number][] = [
+    [p.long[0], 2.1],
+    [p.long[0], -3.85],
+    [p.short[0], -2.3],
+    [p.short[0], 2.25],
+  ];
+  for (const [i, [m, z]] of corners.entries()) {
+    onLeaf(m, -0.95, 0.05, z, place);
+    fx.sparks.spawn(clock, place.x, place.y, place.z, 0, 1, 0, SPARK, SPARK, 1, 0, i * 0.03);
+  }
+  // Steam from under the foot of each leaf, along the sill and at the rider, a little dust where they land.
+  for (const [m, z] of [
+    [p.long[0], 2.1],
+    [p.short[0], -2.3],
+  ] as [Mover | undefined, number][]) {
+    onLeaf(m, -1.2, 0.3, z, place);
+    if (!m) continue;
+    local.set(-1, 0.18, z > 0 ? 0.35 : -0.35).transformDirection(m1);
+    fx.steam.spawn(clock, place.x, place.y, place.z, local.x, local.y, local.z, 14, 7, 0.5);
+    fx.dust.spawn(clock, place.x, place.y, place.z, 0, 1, 0, 6, 8, 0.5);
+  }
+}
+
+function gateVent(p: Piece, fx: Fx, clock: number) {
+  // The rams' venting, at the head of each leaf's rod.
+  for (const m of [p.long[0], p.short[0]]) {
+    onLeaf(m, -1.2, 12.5, 0, place);
+    if (!m) continue;
+    local.set(-1, -0.3, 0).transformDirection(m1);
+    fx.steam.spawn(clock, place.x, place.y, place.z, local.x, local.y, local.z, 9, 4.5, 0.55);
+  }
+}
+
+function trapKick(p: Piece, fx: Fx, clock: number) {
+  const m = p.plate[0];
+  if (!m) return;
+  // Off the plate's far corners, and steam up out of the pit under it.
+  for (const z of [2.4, -2.4]) {
+    onLeaf(m, 8, -0.05, z, place);
+    fx.sparks.spawn(clock, place.x, place.y, place.z, 0, 1, 0, 6, 6, 1, 0, 0.1);
+  }
+  onLeaf(m, 5, 0.1, 0, place);
+  fx.steam.spawn(clock, place.x, place.y, place.z, 0, 1, 0, 9, 5, 0.35, 0, 0.05);
+  onLeaf(m, 0.5, 0.1, 0, place);
+  fx.steam.spawn(clock, place.x, place.y, place.z, 0, 1, 0.1, 7, 4, 0.28, 0, 0.15);
+}
+
+function scrubPieces(pieces: Pieces, u: number, fx: Fx | null, clock: number) {
+  for (const p of pieces.list) {
+    const [w0, w1] = p.event.window;
+    const t = Math.min(1, Math.max(0, (u - w0) / (w1 - w0)));
+    if (t === p.last) continue;
+    const was = p.last;
+    p.last = t;
+    if (p.event.kind === 'gate') {
+      const [dl, rl] = fall(t, 0.12, 0.78, 0.38);
+      const [ds, rs] = fall(t, 0.18, 0.84, 0.3);
+      d0.makeRotationX(LEAF.longRake * rl).setPosition(0, -dl, 0);
+      for (const m of p.long) setMover(m, d0);
+      // (One that sticks part way: `jam`.)
+      d0.makeRotationX(LEAF.shortRake * rs).setPosition(0, -ds * (p.event.jam ?? 1), 0);
+      for (const m of p.short) setMover(m, d0);
+      d0.makeTranslation(0, 0.5 * Math.min(1, Math.max(0, (t - 0.4) / 0.3)), 0);
+      for (const m of p.floor) setMover(m, d0);
+      // (Not one it's started past: `?boss=armoury`.)
+      if (was >= 0) {
+        if (was < 0.12 && t >= 0.12) {
+          bossSound(pick('hydraulic-hiss', 2), { level: 0.55 });
+          if (fx) gateVent(p, fx, clock);
+        }
+        if (was < 0.78 && t >= 0.78) {
+          bossSound(pick('gate-slam', 3), { level: 1 });
+          if (fx) gateSlam(p, fx, clock);
+          run.shake = Math.max(run.shake, 0.18);
+        }
+      }
+    } else {
+      d0.makeRotationZ(TRAP_LIFT * trapLift(t));
+      for (const m of p.plate) setMover(m, d0);
+      if (was >= 0 && was < 0.08 && t >= 0.08) {
+        bossSound(pick('floor-trap', 2), { level: 0.9 });
+        if (fx) trapKick(p, fx, clock);
+      }
+    }
+  }
+}
+
+function restPieces(pieces: Pieces) {
+  for (const p of pieces.list) p.last = -1;
+  if (pieces.shutter) pieces.shutter.position.y = pieces.shutterY;
+  if (pieces.exit) {
+    pieces.exit.visible = true;
+    pieces.exit.position.copy(pieces.exitAt);
+    pieces.exit.rotation.set(0, 0, 0);
+  }
+}
+
+// --- The boost ---------------------------------------------------------------------------------------------------------------------------------------------------------
+
+/** The rocket button or Space on the run: a spit of sparks and a lurch, then nothing for a moment. At the armoury's halt, it takes the weapons. */
+function pressBoost() {
+  if (run.state === 'offer') {
+    takeWeapons();
+    return;
+  }
+  ride.ghost.denied = 1;
+  if (run.state !== 'ride') return;
+  if (run.lockout > 0) {
+    bossHands.sputter = Math.max(bossHands.sputter, 0.2);
+    return;
+  }
+  const u = boss.u;
+  const { s_helix0, s_helix1 } = ring.run.marks;
+  const onSpiral = u > s_helix0 && u < s_helix1 - 15;
+  bossHands.sputter = 1;
+  bossSound(pick('boost-sparks', 3), { level: 0.9 });
+  bossSound('arc-crack', { level: 0.4 });
+  run.lockout = onSpiral ? MISFIRE.lockout : 0.5;
+  if (onSpiral) {
+    run.jumpLeft = MISFIRE.metres;
+    boss.view.fov += MISFIRE.kickFov;
+    run.shake = Math.max(run.shake, 0.22);
+    // Out in the road ahead too, past before they've gone.
+    run.fx.push((clock) => {
+      const fx = current.fx;
+      if (!fx) return;
+      for (const ahead of [7, 13]) {
+        runPoint(boss.u + ahead, place);
+        fx.sparks.spawn(clock, place.x, place.y + 0.1, place.z, 0, 1, 0, 6, 6, 1);
+      }
+    });
+  }
+}
+
+// --- The armoury ---------------------------------------------------------------------------------------------------------------------------------------------------------
+
+function takeWeapons() {
+  if (run.state !== 'offer') return;
+  run.state = 'taking';
+  run.t = 0;
+  bossHands.take.t = 0;
+  bossHands.pose = 'raised';
+  bossSound('ram-impact-2', { level: 0.35 });
+}
+
+function stepHalt(dt: number, u: number) {
+  const d = ride.drive;
+  const stop = ring.run.stop.s;
+  run.t += dt;
+  switch (run.state) {
+    case 'ride': {
+      const left = stop - u;
+      if (boss.going && left < (d.speed * d.speed) / (2 * HALT) + 1) {
+        run.state = 'brake';
+        bossSound('hydraulic-hiss-1', { level: 0.8 });
+      }
+      break;
+    }
+    case 'brake': {
+      const left = Math.max(0, stop - u);
+      // (Hard all the way: the doors' stop creeps over its last 40 m, which is why boss.stop only takes over at the very end.)
+      boss.cruise = Math.sqrt(2 * HALT * left);
+      run.skid -= dt;
+      if (run.skid <= 0 && d.speed > 12) {
+        run.skid = 0.22;
+        run.fx.push((clock) => {
+          const fx = current.fx;
+          if (!fx) return;
+          runPoint(boss.u + 6 + d.speed * 0.2, place);
+          fx.sparks.spawn(clock, place.x + (Math.random() - 0.5), place.y + 0.05, place.z + (Math.random() - 0.5), 0, 1, 0, 2.6, 2.6, 0.8, 0.6);
+        });
+      }
+      if (left < 0.5 || (d.speed < 1 && left < 3)) {
+        d.s += left;
+        d.speed = 0;
+        boss.stop = stop;
+        run.state = 'offer';
+        run.t = 0;
+        bossSound('hydraulic-hiss-2', { level: 0.8 });
+      }
+      break;
+    }
+    case 'offer': {
+      boss.stop = stop;
+      bossHands.take.drop = Math.min(1, run.t / 0.55);
+      bossCue('TAKE');
+      if (run.t > AUTO_TAKE) takeWeapons();
+      break;
+    }
+    case 'taking': {
+      boss.stop = stop;
+      if (bossHands.take.t >= TAKE.reach) bossHands.take.drop = Math.max(0, bossHands.take.drop - dt / 0.35);
+      if (bossHands.take.t >= TAKE.reach && bossHands.take.t - dt < TAKE.reach) {
+        bossSound('gate-slam-1', { level: 0.3 });
+        bossSound('taser-crackle-1', { level: 0.5 });
+        bossSound('flame-burst-1', { level: 0.3 });
+      }
+      if (bossHands.take.t >= TAKE.back) {
+        run.state = 'raised';
+        run.t = 0;
+      }
+      break;
+    }
+    case 'raised': {
+      boss.stop = stop;
+      bossHands.take.drop = Math.max(0, bossHands.take.drop - dt / 0.35);
+      if (run.t >= SHUTTER.after && run.shutter < 0) {
+        run.shutter = 0;
+        bossSound('shutter-roll', { level: 0.9 });
+      }
+      if (run.t >= SHUTTER.after + SHUTTER.seconds) {
+        run.state = 'go';
+        run.t = 0;
+        boss.stop = Number.POSITIVE_INFINITY;
+        boss.cruise = null;
+        bossHands.pose = 'bars';
+        d.cruise = true;
+        d.speed = Math.max(d.speed, 10);
+      }
+      break;
+    }
+    case 'go': {
+      if (bossScene.ready.arena && u >= ring.run.marks.s_exit - BLOW.short) blowExit();
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+function blowExit() {
+  run.state = 'blown';
+  run.blown = 0;
+  run.shake = 0.5;
+  boss.arenaShown = true;
+  for (const name of PHASE_TABLE.one.groups) showGroup(name, true);
+  const d = ride.drive;
+  d.speed = Math.max(d.speed, BLOW.burst);
+  d.land = 1;
+  bossSound('collapse-burst', { level: 1 });
+  bossSound('ram-impact-2', { level: 1 });
+  bossSound('gate-slam-2', { level: 0.9 });
+  stopAlarmVoice();
+  run.fx.push((clock) => {
+    const fx = current.fx;
+    const pieces = current.pieces;
+    if (!fx || !pieces?.exit) return;
+    const a = pieces.exitAt;
+    // All round the frame, and the cold through it.
+    for (const [x, y, z, s] of [
+      [0, 0.4, 10, 11],
+      [0, 0.4, -10, 11],
+      [0, 0.4, 3, 9],
+      [0, 0.4, -3, 9],
+      [0, 8, 9, 8],
+      [0, 8, -9, 8],
+    ]) {
+      fx.sparks.spawn(clock, a.x + x, a.y + y, a.z + z, 0, 1, 0, s, s, 0.8, 1.1, Math.random() * 0.06);
+    }
+    for (const z of [-7, 0, 7]) fx.dust.spawn(clock, a.x - 2, a.y, a.z + z, 0, 1, 0, 10, 14, 0.6, 1.4);
+    fx.arcs.spawn(clock, a.x + 3, a.y + 4, a.z, 0, 1, 0, 22, 30, 0.7, 0.28);
+    for (const z of [-9, 9]) {
+      fx.steam.spawn(clock, a.x - 1, a.y + 4, a.z + z, -1, 0.1, z > 0 ? -0.5 : 0.5, 18, 9, 0.8);
+    }
+  });
+}
+
+// --- Registered ---------------------------------------------------------------------------------------------------------------------------------------------------------
+
+function enterShared() {
+  ride.boostPress = pressBoost;
+}
+
+definePhase('run', 'run', {
+  enter() {
+    resetRun();
+    enterShared();
+    for (const s of SOUNDS) preloadBossSound(s);
+    stopAlarmVoice();
+    run.evacuate = bossSound('alarm-evacuate-loop', { loop: true, level: 0.32 });
+    current.dirty = true;
+  },
+  update(dt, u) {
+    stepRun(dt, u);
+  },
+  exit(to) {
+    if (!to) stopAlarmVoice();
+  },
+});
+
+definePhase('armoury', 'run', {
+  enter(why) {
+    if (why === 'start') {
+      resetRun();
+      for (const s of SOUNDS) preloadBossSound(s);
+      current.dirty = true;
+    }
+    enterShared();
+  },
+  update(dt, u) {
+    stepRun(dt, u);
+  },
+  exit(to) {
+    if (!to) stopAlarmVoice();
+  },
+});
+
+definePhase('one', 'run', {
+  enter(why) {
+    if (why === 'advance') {
+      // (The burst's own fire and sound: it's gone by now, unless it somehow wasn't.)
+      if (run.blown < 0) blowExit();
+    } else {
+      run.blown = 99;
+      stopAlarmVoice();
+    }
+  },
+  exit() {
+    stopAlarmVoice();
+  },
+});
+
+/** The run and the armoury, each frame, in the ride's own update. */
+function stepRun(dt: number, u: number) {
+  const d = ride.drive;
+  // The lurch: quick, not a cut.
+  if (run.jumpLeft > 0) {
+    const ds = Math.min(run.jumpLeft, (MISFIRE.metres / MISFIRE.seconds) * dt);
+    d.s += ds;
+    run.jumpLeft -= ds;
+  }
+  run.lockout = Math.max(0, run.lockout - dt);
+  // It sputters by itself, too, down the spiral.
+  const { s_helix0, s_helix1 } = ring.run.marks;
+  if (run.state === 'ride' && u > s_helix0 && u < s_helix1) {
+    run.idle -= dt;
+    if (run.idle <= 0) {
+      run.idle = 2.2 + Math.random() * 3;
+      bossHands.sputter = Math.max(bossHands.sputter, 0.35);
+      bossSound(pick('boost-sparks', 3), { level: 0.28 });
+    }
+  }
+  // Down the spiral it looks a little into the bend, as the concept and the blockout's stills do, or the gates come in off the frame's edge.
+  const spiral = u > s_helix0 - 10 && u < s_helix1 - 25;
+  if (spiral && !boss.look) boss.look = SPIRAL_VIEW;
+  else if (!spiral && boss.look === SPIRAL_VIEW) boss.look = null;
+  stepHalt(dt, u);
+}
+
+// --- Drawn ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+/** What's up now: the component's, read by the steps above. */
+const current = {
+  pieces: null as Pieces | null,
+  fx: null as Fx | null,
+  dirty: false,
+  lamps: [] as MeshStandardMaterial[],
+};
+
+const BRACKET_STYLE = (() => {
+  const c = '#ff3a3a';
+  const t = 4;
+  const l = '22%';
+  const parts = [
+    `linear-gradient(${c},${c}) 0 0/${l} ${t}px`,
+    `linear-gradient(${c},${c}) 0 0/${t}px ${l}`,
+    `linear-gradient(${c},${c}) 100% 0/${l} ${t}px`,
+    `linear-gradient(${c},${c}) 100% 0/${t}px ${l}`,
+    `linear-gradient(${c},${c}) 0 100%/${l} ${t}px`,
+    `linear-gradient(${c},${c}) 0 100%/${t}px ${l}`,
+    `linear-gradient(${c},${c}) 100% 100%/${l} ${t}px`,
+    `linear-gradient(${c},${c}) 100% 100%/${t}px ${l}`,
+  ];
+  return parts.map((p) => `${p} no-repeat`).join(',');
+})();
+
+/** The press: real buttons over the two weapons while they're held out (a press on either), a corner bracket on each, as the ride's own hit areas are kept over the bike's controls. */
+function makeTakeButtons() {
+  const buttons = [0, 1].map(() => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Take the weapons');
+    Object.assign(b.style, {
+      position: 'fixed',
+      left: '0',
+      top: '0',
+      zIndex: '16',
+      visibility: 'hidden',
+      cursor: 'pointer',
+      touchAction: 'none',
+      outline: 'none',
+      border: 'none',
+      padding: '0',
+      background: BRACKET_STYLE,
+      filter: 'drop-shadow(0 0 6px #ff2238)',
+    });
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      takeWeapons();
+    });
+    b.addEventListener('click', () => takeWeapons());
+    document.body.appendChild(b);
+    b.animate([{ opacity: 1 }, { opacity: 0.35 }], { duration: 420, iterations: Number.POSITIVE_INFINITY, direction: 'alternate', easing: 'steps(3)' });
+    return b;
+  });
+  return {
+    update() {
+      const o = bossHands.offered;
+      for (const [i, b] of buttons.entries()) {
+        const shown = o.shown && run.state === 'offer';
+        const was = b.style.visibility !== 'hidden';
+        if (shown !== was) {
+          b.style.visibility = shown ? 'visible' : 'hidden';
+          if (shown && i === 0) b.focus({ preventScroll: true });
+        }
+        if (!shown) continue;
+        const x = i === 0 ? o.rx : o.lx;
+        const y = i === 0 ? o.ry : o.ly;
+        b.style.transform = `translate(${Math.round(x - o.hw)}px, ${Math.round(y - o.hh)}px)`;
+        b.style.width = `${Math.round(o.hw * 2)}px`;
+        b.style.height = `${Math.round(o.hh * 2)}px`;
+      }
+    },
+    remove() {
+      for (const b of buttons) b.remove();
+    },
+  };
+}
+
+async function loadFx(gl: WebGLRenderer, parent: Group, camera: Parameters<typeof precompile>[2], world: Parameters<typeof precompile>[3]): Promise<Fx> {
+  // (None of them over the eye: they fade out as they come close.)
+  const sparks = new Flip('sparks-burst', 32, gl, 8, 9);
+  const steam = new Flip('steam-jet', 16, gl, 7, 7);
+  const dust = new Flip('dust-burst', 8, gl, 7, 9);
+  const arcs = new Flip('arc-burst', 2, gl, 9, 12);
+  const all = [sparks, steam, dust, arcs];
+  for (const f of all) parent.add(f.mesh);
+  await Promise.all(all.map((f) => f.ready));
+  await precompile(gl, parent, camera, world).catch(() => {});
+  return { sparks, steam, dust, arcs, all };
+}
+
+const near = (u: number) => sections.spliced && u > sections.hallFrom;
+
+// What its wet steel reflects, down here: red lamps and the dark. (The boss's own environment is the cathedral's cold, which the deck showed as blue pools.)
+let runEnvironment: Texture | null = null;
+function runEnvMap(gl: WebGLRenderer) {
+  if (runEnvironment) return runEnvironment;
+  const scene = new Scene();
+  scene.add(new Mesh(new BoxGeometry(20, 20, 20), new MeshBasicMaterial({ color: new Color(0.012, 0.003, 0.003), side: BackSide })));
+  const panel = (w: number, h: number, colour: Color, x: number, y: number, z: number, rx = 0) => {
+    const m = new Mesh(new BoxGeometry(w, h, 0.1), new MeshBasicMaterial({ color: colour }));
+    m.position.set(x, y, z);
+    m.rotation.x = rx;
+    scene.add(m);
+  };
+  // (Its lamps, one and one along each side, up over the road: a wet floor shows them as streaks, not a wash.)
+  for (const x of [-7, 0, 7]) {
+    panel(1.6, 1.4, new Color(1, 0.08, 0.05).multiplyScalar(3.2), x, 2.2, 9.5);
+    panel(1.6, 1.4, new Color(1, 0.08, 0.05).multiplyScalar(3.2), x + 3, 2.2, -9.5);
+  }
+  panel(4, 4, new Color(1, 0.09, 0.05).multiplyScalar(1.2), 0, 9.6, 0, Math.PI / 2);
+  panel(0.6, 1.4, new Color(0.7, 0.85, 1).multiplyScalar(2.5), 9.5, 1.6, 0);
+  const pmrem = new PMREMGenerator(gl);
+  runEnvironment = pmrem.fromScene(scene, 0.02).texture;
+  pmrem.dispose();
+  return runEnvironment;
+}
+
+/** How much of each of its lit materials' own light, against the site's grade (which is darker than its bakes' stills); the wet ones reflect more. */
+const LIFT: [RegExp, number, number][] = [
+  [/SpiralDeckWet/, 1.7, 1.1],
+  [/ServiceRoadWet/, 1.5, 1],
+  [/BossGateLit/, 1.5, 0.6],
+  [/TrapLitWet/, 2.3, 1],
+  [/TrapGrate/, 2, 0.6],
+  [/SpiralWall/, 1.35, 0.5],
+  [/SpiralRail/, 1.4, 0.5],
+  [/RunTunnelWet/, 1.3, 0.7],
+  [/FloorWet/, 1.15, 1],
+  [/GateGlowMist/, 1.9, 0],
+];
+
+/** Dressed for the run; and the alarm's lamps, which pulse. */
+function dressRun(gl: WebGLRenderer) {
+  const env = runEnvMap(gl);
+  const lamps = new Set<MeshStandardMaterial>();
+  for (const name of ['Run', 'RunMoving', 'Armoury']) {
+    bossGroup(name)?.traverse((o) => {
+      const m = (o as Mesh).material as MeshStandardMaterial | undefined;
+      if (!(o as Mesh).isMesh || !m || m.userData.runDressed) return;
+      m.userData.runDressed = true;
+      m.envMap = env;
+      const lift = LIFT.find(([re]) => re.test(m.name));
+      if (lift) {
+        m.emissiveIntensity *= lift[1];
+        m.envMapIntensity = lift[2] || m.envMapIntensity;
+      }
+      if (/AlarmGlowRed|AlarmHotRed|LampGlowRed|LampHotRed/.test(m.name)) {
+        m.userData.lampOn = m.emissiveIntensity;
+        lamps.add(m);
+      }
+    });
+  }
+  return [...lamps];
+}
+
+export function BossRun() {
+  const gl = useThree((s) => s.gl);
+  const camera = useThree((s) => s.camera);
+  const world = useThree((s) => s.scene);
+  const parent = useRef<Group>(null);
+  const loading = useRef(false);
+  const buttons = useRef<ReturnType<typeof makeTakeButtons> | null>(null);
+
+  useEffect(() => {
+    buttons.current = makeTakeButtons();
+    return () => {
+      buttons.current?.remove();
+      buttons.current = null;
+      if (current.fx) for (const f of current.fx.all) f.dispose();
+      current.fx = null;
+      current.pieces = null;
+    };
+  }, []);
+
+  useFrame((state, delta) => {
+    const clock = state.clock.elapsedTime;
+    const dt = Math.min(delta, 1 / 20);
+    const leg = course.legs[4];
+    const placed = ride.zone === 4 && leg.placed;
+    const u = placed ? ride.drive.s - leg.at : Number.NEGATIVE_INFINITY;
+    const phase = boss.phase;
+    buttons.current?.update();
+    if (process.env.NODE_ENV === 'development')
+      (window as unknown as { __bossRun?: unknown }).__bossRun = { run, current, bossHands, takeWeapons, pressBoost, scene: state.scene };
+
+    // Its flipbooks, while the run's about.
+    const pastIt = !ring.ready || u > ring.run.marks.s_exit + 200;
+    const wanted = !pastIt && (phase === 'run' || phase === 'armoury' || phase === 'one' || (!phase && placed && near(u) && ride.mounted));
+    if (wanted && !current.fx && !loading.current && parent.current) {
+      loading.current = true;
+      loadFx(gl, parent.current, camera, world)
+        .then((fx) => {
+          loading.current = false;
+          current.fx = fx;
+        })
+        .catch((e) => {
+          loading.current = false;
+          console.warn("The run's effects didn't load", e);
+        });
+    } else if (!wanted && current.fx && !loading.current) {
+      for (const f of current.fx.all) f.dispose();
+      current.fx = null;
+    }
+
+    // The pieces, as the run's glb comes and goes.
+    const moving = bossGroup('RunMoving');
+    if (current.pieces && current.pieces.group !== moving) {
+      current.pieces = null;
+      current.lamps = [];
+    }
+    if (!current.pieces && moving && ring.ready) {
+      current.pieces = gatherPieces();
+      if (current.pieces) current.lamps = dressRun(gl);
+    }
+    const pieces = current.pieces;
+    if (current.dirty && pieces) {
+      restPieces(pieces);
+      current.dirty = false;
+    }
+
+    // The alarm's lamps turning.
+    if (phase && current.lamps.length) {
+      const k = 0.62 + 0.58 * Math.sin(clock * 6.5) ** 2;
+      for (const m of current.lamps) m.emissiveIntensity = (m.userData.lampOn as number) * k;
+    }
+    const fx = current.fx;
+    if (phase && pieces && u >= 0) {
+      poseKerb(pieces, fx, clock);
+      scrubPieces(pieces, u, fx, clock);
+      // The shutter's rise.
+      if (run.shutter >= 0 && run.shutter < 1 && pieces.shutter) {
+        run.shutter = Math.min(1, run.shutter + dt / SHUTTER.seconds);
+        pieces.shutter.position.y = pieces.shutterY + SHUTTER.rise * smoothstep(0, 1, run.shutter);
+      }
+      // The exit shutter, going ahead of the bike down the throat, turning over.
+      if (run.blown >= 0 && pieces.exit?.visible) {
+        const was = run.blown;
+        run.blown += dt;
+        const t = run.blown;
+        const e = pieces.exit;
+        e.position.set(pieces.exitAt.x + BLOW.speed * t, pieces.exitAt.y + Math.max(0, 5 * t - 7 * t * t), pieces.exitAt.z + 3 * t);
+        e.rotation.set(1.2 * t, 0.5 * t, -2.6 * t);
+        if (t > 1.5) e.visible = false;
+        // Off the deck as it lands.
+        if (was < 0.7 && t >= 0.7 && fx) fx.sparks.spawn(clock, e.position.x, pieces.exitAt.y, e.position.z, 0, 1, 0, 12, 12, 0.9, 1);
+      }
+    }
+    // The hits, through the bars and the eye.
+    if (run.shake > 0) {
+      ride.drive.rattle = Math.max(ride.drive.rattle, Math.min(1, run.shake * 6));
+      run.shake = Math.max(0, run.shake - dt);
+    }
+    for (const go of run.fx) go(clock);
+    run.fx.length = 0;
+    if (fx) for (const f of fx.all) f.tick(clock);
+  });
+
+  return (
+    <group ref={parent}>
+      <BossHands />
+      <RunDress />
+    </group>
+  );
+}

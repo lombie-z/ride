@@ -7,7 +7,14 @@ import { appear, type Bit, bayer, clamp, hex, layer, moveBits, noise, type Rhyth
 // in, a hot fringe creeping on as the run goes; on 666 the whole brand and the fringe flare up at once.
 // Kept for the boss: nothing in here knows about the hive. It needs only a RhythmFrame and a quarter-resolution canvas (shared.ts).
 
-const HEAT = ['#0c0604', '#2c0c06', '#701406', '#b82608', '#ee4c0c', '#ff8e14', '#ffd24a', '#fff8dc'].map((c) => hex(c));
+const FIRE = ['#0c0604', '#2c0c06', '#701406', '#b82608', '#ee4c0c', '#ff8e14', '#ffd24a', '#fff8dc'].map((c) => hex(c));
+/** Stage two's shots: the same iron, cold: gunmetal to silver. */
+const SILVER = ['#050608', '#14161a', '#2a2d33', '#464a52', '#6d727c', '#9aa0aa', '#c8ccd4', '#f4f6fa'].map((c) => hex(c));
+let HEAT = FIRE;
+/** Its lettering: the number, as it stamps, as it cools, half taken. */
+const FIRE_INK = { number: '#ffe8c0', stamp: '#fffbe8', cool: '#ffb040', part: '#e8802c' };
+const SILVER_INK = { number: '#e8ecf2', stamp: '#ffffff', cool: '#a8aeb8', part: '#6e737c' };
+let INK = FIRE_INK;
 const KEY = hex('#0a0504');
 const CHAR = hex('#090504');
 const CHAR_UP = hex('#1a0e0a');
@@ -353,15 +360,23 @@ function over(g: CanvasRenderingContext2D, f: RhythmFrame) {
   for (const c of f.circles) {
     const show = appear(c.left);
     if (show <= 0) continue;
-    f.label(String(c.number), c.x, c.y + 0.5, r * 0.9, '#ffe8c0', show);
-    if (f.teaching) f.label('CLICK', c.x, c.y + r * 2.55, r * 1.05, '#ffe8c0', 0.55 + 0.45 * Math.sin(now * 8));
+    f.label(String(c.number), c.x, c.y + 0.5, r * 0.9, INK.number, show);
+    if (f.teaching)
+      f.label(
+        typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches ? 'TAP' : 'CLICK',
+        c.x,
+        c.y + r * 2.55,
+        r * 1.05,
+        INK.number,
+        0.55 + 0.45 * Math.sin(now * 8)
+      );
   }
   for (const b of f.bursts) {
     const x = b.x * w;
     const y = b.y * h;
     const t = b.age / 0.6;
-    if (b.kind === 'perfect') f.label(String(b.number), x, y + 0.5, r * (0.9 + 0.5 * t), t < 0.25 ? '#fffbe8' : '#ffb040', 1 - t);
-    else if (b.kind === 'good') f.label(String(b.number), x, y + 0.5, r * 0.88, '#e8802c', 1 - t);
+    if (b.kind === 'perfect') f.label(String(b.number), x, y + 0.5, r * (0.9 + 0.5 * t), t < 0.25 ? INK.stamp : INK.cool, 1 - t);
+    else if (b.kind === 'good') f.label(String(b.number), x, y + 0.5, r * 0.88, INK.part, 1 - t);
     else f.label(String(b.number), x, y + 0.5, r * 0.82, '#7a6a60', 1 - t * t);
   }
   return bits.length > 0 || f.fade > 0;
@@ -403,4 +418,26 @@ function stare(g: CanvasRenderingContext2D, f: RhythmFrame, eyes: Stare[]) {
   layer.flush(g);
 }
 
-export const brand: RhythmLook = { id: 'd', name: 'BURNING BRAND', under, stare, over };
+/** Runs a part of the look in the given colours. */
+const inColours =
+  <A extends unknown[], R>(heat: number[], ink: typeof INK, part: (...a: A) => R) =>
+  (...a: A) => {
+    HEAT = heat;
+    INK = ink;
+    return part(...a);
+  };
+
+export const brand: RhythmLook = {
+  id: 'd',
+  name: 'BURNING BRAND',
+  under: inColours(FIRE, FIRE_INK, under),
+  stare: inColours(FIRE, FIRE_INK, stare),
+  over: inColours(FIRE, FIRE_INK, over),
+};
+export const silverBrand: RhythmLook = {
+  id: 'e',
+  name: 'SILVER BRAND',
+  under: inColours(SILVER, SILVER_INK, under),
+  stare: inColours(SILVER, SILVER_INK, stare),
+  over: inColours(SILVER, SILVER_INK, over),
+};

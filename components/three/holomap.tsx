@@ -10,6 +10,7 @@ import {
   type Mesh,
   type MeshStandardMaterial,
   type Object3D,
+  type PerspectiveCamera,
   PlaneGeometry,
   SRGBColorSpace,
   TubeGeometry,
@@ -50,6 +51,9 @@ const PLACES = [
   { x: 308, y: 50, accent: '#ff6a1f' },
   { x: 338, y: 24, accent: '#7dff6a' },
 ];
+
+/** Past the core, on its map: the road's end, a block of static like the rest, to ride on (the boss: lib/boss.ts). */
+const BEYOND = { x: 350, y: 10, accent: '#ff2238' };
 
 /** The land's height at a point on the map. */
 function landHeight(x: number, y: number) {
@@ -209,7 +213,8 @@ export function HoloMap() {
     const arrived = ride.transition.arrived;
     const m = arrived ? ride.transition.map : ride.preview;
     const here = arrived ? ride.zone : 0;
-    const next = PLACES[here + 1];
+    const last = here === PLACES.length - 1;
+    const next = PLACES[here + 1] ?? (last && arrived ? BEYOND : undefined);
     const r = rig.current;
     if (!r) return;
     r.visible = m > 0.3;
@@ -239,11 +244,12 @@ export function HoloMap() {
     parts.terrain.uniforms.uAccent.value.set(accent);
     parts.roadLine.uniforms.uAccent.value.set(accent);
     parts.roadLine.uniforms.uHere.value = parts.road.at[here];
-    parts.roadLine.uniforms.uNext.value = next ? parts.road.at[here + 1] : parts.road.at[here];
+    parts.roadLine.uniforms.uNext.value = parts.road.at[here + 1] ?? parts.road.at[here];
     parts.here.uniforms.uAccent.value.set(accent);
     parts.ahead.uniforms.uAccent.value.set(next?.accent ?? accent);
     // (The way on can be taken once this city's way out is known.)
-    const onward = arrived && !!next && ZONES[here + 1] !== undefined && !!course.legs[here].end;
+    // (From the core, where its alarm goes off: components/three/ride.tsx.)
+    const onward = arrived && !!next && (last || (ZONES[here + 1] !== undefined && !!course.legs[here].end));
     const backHover = ride.mapBack.hover ? 1 : 0;
     const onHover = ride.mapOn.hover ? 1 : 0;
     parts.ahead.uniforms.uHover.value += (onHover - parts.ahead.uniforms.uHover.value) * 0.2;
@@ -293,7 +299,8 @@ export function HoloMap() {
     const glitch = Math.sin(slot * 91.7) * 43758.5453;
     if (glitch - Math.floor(glitch) > 0.9) g.position.x += ((glitch * 7.3) % 1) * 0.006;
     g.rotation.set(LAND.tilt, Math.sin(t * 0.3) * 0.2 + state.pointer.x * 0.16, 0);
-    g.scale.setScalar(0.6 + 0.4 * land01);
+    // (Smaller on a tall screen, so its far end's on it.)
+    g.scale.setScalar((0.6 + 0.4 * land01) * Math.max(0.5, Math.min(1, (state.camera as PerspectiveCamera).aspect / 0.9)));
 
     // Its markers, on the land.
     for (const [i, mesh] of passed.current.entries()) if (mesh) mesh.visible = i < here;

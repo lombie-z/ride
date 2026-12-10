@@ -1,6 +1,7 @@
 import { type Object3D, Vector3 } from 'three';
 import { course, type Feature, inLength, makePath, type Path, pathAt, ZONES } from './course';
 import { memory } from './memory';
+import { BOSS_PHASES, type BossPhase } from './ring';
 import { boostSealed } from './sections';
 
 /**
@@ -123,6 +124,9 @@ export const ride = {
    * (`charge`, 0 to 1). `t`: seconds into the state; `denied`: a press while it's sealed off, dying away (1 to 0).
    */
   ghost: { state: 'ready' as 'ready' | 'out' | 'run' | 'back' | 'cool', t: 0, amount: 0, kick: 0, charge: 1, denied: 0 },
+  /** The boss (lib/boss.ts): the feature on the throttle over the zone's, and what a press of the core's boost button does instead of the ghost. */
+  featureOverride: null as Feature | null,
+  boostPress: null as (() => void) | null,
 };
 
 /** The ghost boost's timing (s): coming apart, running, reforming, recharging. */
@@ -142,6 +146,10 @@ export const ghostLocked = () =>
 export function pressGhost() {
   const g = ride.ghost;
   if (memory.open) return;
+  if (ride.boostPress) {
+    ride.boostPress();
+    return;
+  }
   if (ghostLocked()) {
     g.denied = 1;
     return;
@@ -427,17 +435,24 @@ export const LAUNCH_SECONDS = 3.2;
 export const HEART = { period: 0.82, quicken: 0.3, ebb: 0.09 };
 /** Over the dunes: how hard it comes back down (m/s²; more than the real thing, for a jump that lands) and the most it rises. */
 export const JUMP = { gravity: 24, rise: 15 };
-/** `?at=` (a zone's id) and `&s=` (metres along its road): start there rather than the landing (components/three/start-at.tsx). */
+/**
+ * `?at=` (a zone's id) and `&s=` (metres along its road): start there rather than the landing (components/three/start-at.tsx). `?boss=` (a phase, lib/boss.ts): straight to that point
+ * of the boss, riding, with only what it needs loaded.
+ */
 export const startAt = (() => {
   if (typeof window === 'undefined') return null;
   const params = new URLSearchParams(window.location.search);
+  const phase = BOSS_PHASES.find((p) => p === params.get('boss'));
+  if (phase) return { k: ZONES.length - 1, s: null as number | null, boss: phase as BossPhase | null };
   const k = ZONES.findIndex((z) => z.id === params.get('at'));
   if (k < 1) return null;
   const s = Number(params.get('s'));
-  return { k, s: params.has('s') && Number.isFinite(s) ? s : null };
+  return { k, s: params.has('s') && Number.isFinite(s) ? s : null, boss: null as BossPhase | null };
 })();
 /** Whether zone `k`'s been skipped by starting further on: nothing of it needs loading. */
 export const skipped = (k: number) => !!startAt && k < startAt.k && ride.zone >= startAt.k;
+/** Whether the core's own city isn't needed: a start link past its chamber. (`?boss=run` starts in its plaza.) */
+export const coreSkipped = () => !!startAt?.boss && startAt.boss !== 'run';
 /** Which zones' bikes have loaded (components/three/bike.tsx): the morph into one waits for it. */
 export const bikeReady = [true, false, false, false, false];
 /** The zone the bike's in now: the one it's heading for once that's mostly come in, else the one before. */
@@ -448,7 +463,7 @@ const devFeature =
     ? (new URLSearchParams(window.location.search).get('feature') as Feature | null)
     : null;
 /** The throttle's feature where the bike is now (lib/course.ts ZONES). */
-export const featureHere = (): Feature => devFeature ?? ZONES[Math.max(0, zoneHere())].feature;
+export const featureHere = (): Feature => devFeature ?? ride.featureOverride ?? ZONES[Math.max(0, zoneHere())].feature;
 /** How much the feature here adds at full strength (as a share of cruising). */
 export const boostHere = () => (ZONES.find((z) => z.feature === featureHere()) ?? ZONES[0]).boost;
 

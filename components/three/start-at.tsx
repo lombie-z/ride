@@ -2,11 +2,13 @@
 
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
+import { bossScene, PHASE_TABLE, startBossAt } from '@/lib/boss';
 import { course, groundAt, inLength, rollAt, ZONES } from '@/lib/course';
 import { journey } from '@/lib/journey';
 import { startMusic } from '@/lib/music';
 import { BRAKE, bikeReady, MORPH_AFTER, ride, road, SETTLED_FRAME, startAt } from '@/lib/ride';
-import { cruiseAt, sectionAt, sectionLook, sections } from '@/lib/sections';
+import { ring } from '@/lib/ring';
+import { cruiseAt, type SectionId, sectionAt, sectionLook, sections } from '@/lib/sections';
 import { AT } from './bike';
 
 // `?at=chrome|hive|desert|core` starts on the bike at that zone's plaza; `&s=1300` at that far along its road, riding. For reviewing a
@@ -42,9 +44,23 @@ export function StartAt() {
       return;
     }
     const leg = course.legs[k];
+    // A boss start: its road's data and its glbs (components/three/boss-scene.tsx), and the core's city only if it starts there.
+    if (startAt.boss) {
+      const coreNeeded = startAt.boss === 'run';
+      if (!ring.ready || !bikeReady[k] || !road.known || (coreNeeded && (!leg.ready || !leg.in))) return;
+      if (PHASE_TABLE[startAt.boss].files.some((f) => !bossScene.ready[f])) return;
+      for (let j = 1; j < k; j++) Object.assign(course.legs[j], { placed: true, at: 0 });
+      leg.at = AWAY;
+      leg.origin.set(AT[0], AT[1], AT[2]).addScaledVector(road.ahead, leg.at);
+      leg.yaw = road.yaw;
+      leg.placed = true;
+      startBossAt(startAt.boss);
+      stage.current = 'done';
+      return;
+    }
     if (!leg.ready || !leg.in || !bikeReady[k] || !road.known) return;
     // (Down the core's stairwell or tunnel: its own glb, once it's loaded: components/three/core-sections.tsx.)
-    const inSection = k === 4 && s !== null ? sectionAt(s) : null;
+    const inSection = k === 4 && s !== null ? (sectionAt(s) as SectionId | null) : null;
     if (inSection && !sections.ready[inSection]) return;
     for (let j = 1; j < k; j++) Object.assign(course.legs[j], { placed: true, at: 0 });
     leg.at = AWAY;

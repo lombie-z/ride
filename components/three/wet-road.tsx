@@ -3,19 +3,23 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import {
+  BufferAttribute,
   BufferGeometry,
   type Camera,
   Color,
+  DynamicDrawUsage,
   Float32BufferAttribute,
   Frustum,
   type Group,
   type Material,
   Matrix4,
+  Mesh,
   type Object3D,
   type PerspectiveCamera,
   PlaneGeometry,
   Quaternion,
   type Scene,
+  ShaderMaterial,
   Vector3,
   type WebGLRenderer,
 } from 'three';
@@ -246,6 +250,51 @@ const across = new Vector3();
 const bikeLine = new Vector3();
 /** The street's mirror, once it's rendered its reflection this frame: the chrome city's road, on the same plane, borrows it. */
 let streetReflected: Reflector | null = null;
+/** The green street's side streets, as quads on the road's plane (drive.tsx fills it as it lays them): they share the road's reflection. */
+const MAX_BRANCHES = 40;
+export const branchStrips = { count: 0, positions: new Float32Array(MAX_BRANCHES * 12), dirty: false, max: MAX_BRANCHES };
+export function BranchMirror() {
+  const mesh = useMemo(() => {
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(branchStrips.positions, 3).setUsage(DynamicDrawUsage));
+    const index = new Uint16Array(MAX_BRANCHES * 6);
+    for (let i = 0; i < MAX_BRANCHES; i++) index.set([i * 4, i * 4 + 2, i * 4 + 1, i * 4 + 1, i * 4 + 2, i * 4 + 3], i * 6);
+    geometry.setIndex(new BufferAttribute(index, 1));
+    const m = new Mesh(geometry);
+    m.name = 'BranchMirror';
+    m.frustumCulled = false;
+    // (Only for the camera: the reflection it shows mustn't be drawn into itself.)
+    m.layers.set(NO_MIRROR_LAYER);
+    m.visible = false;
+    return m;
+  }, []);
+  const toStreet = useMemo(() => new Matrix4(), []);
+  useEffect(() => () => mesh.geometry.dispose(), [mesh]);
+  useFrame(() => {
+    mesh.visible = !!streetReflected && branchStrips.count > 0;
+    if (!streetReflected || !mesh.visible) return;
+    if (branchStrips.dirty) {
+      branchStrips.dirty = false;
+      mesh.geometry.setDrawRange(0, branchStrips.count * 6);
+      mesh.geometry.attributes.position.needsUpdate = true;
+    }
+    const road = streetReflected.material as unknown as ShaderMaterial;
+    // (The road's own uniforms, so its rain and its reflection, all but where this sits in the reflection's view.)
+    if (!(mesh.material as ShaderMaterial).isShaderMaterial) {
+      mesh.material = new ShaderMaterial({
+        name: 'BranchMirror',
+        uniforms: { ...road.uniforms, textureMatrix: { value: new Matrix4() } },
+        vertexShader: road.vertexShader,
+        fragmentShader: road.fragmentShader,
+      });
+    }
+    (mesh.material as ShaderMaterial).uniforms.textureMatrix.value
+      .copy(road.uniforms.textureMatrix.value)
+      .multiply(toStreet.copy(streetReflected.matrixWorld).invert());
+  }, REFLECT_PRIORITY + 0.1);
+  return <primitive object={mesh} />;
+}
+
 export function RideMirror() {
   const mirror = useMemo(() => {
     const light = isLightDevice();
@@ -385,6 +434,8 @@ export function CityRoadMirror({ k, strength }: { k: number; strength: number })
       else mirror.geometry.setDrawRange(0, cut);
       // (From where the road's its own again, not the room: the flood's in sight till it's dropped.)
       if (hall && u < sections.hallFrom) mirror.visible = false;
+      // (Off the bridge, on the boss's run: its road's not this one.)
+      if (u > sections.boss.from + 20) mirror.visible = false;
     }
     if (!mirror.visible) return;
     const u = (mirror.material as unknown as { uniforms: { uTime: { value: number }; uMirror: { value: number } } }).uniforms;

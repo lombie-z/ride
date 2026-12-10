@@ -5,7 +5,7 @@ import { sections } from './sections';
 // core's road (ride.drive.s less its leg's at), positions in its frame on three's axes. Sites go by share of their section and metres off the
 // road's line, so they move and stretch with it (art/core/road_sections.py's lengths and doors), and steam comes from the stair's own events.
 
-/** Sparks, moment 6: share of the stairwell, metres to the road's left, up over it. */
+/** Sparks, if the stairwell's road doesn't say where (its own events do, art/core/stair_plan.py): share of the stairwell, metres to the road's left, up over it. */
 const SPARKS: [number, number, number][] = [
   [0.506, 3.6, 6],
   [0.57, -3.6, 6],
@@ -80,7 +80,13 @@ export function placeSectionFx(road: Path) {
       const [x, y, z] = e.at as number[];
       return { s: e.s, at: [x, z, -y] as [number, number, number], dir: e.dir ?? 0 };
     });
-  const sparks = SPARKS.map(([share, left, up]) => ({ s: inStair(share), at: off(road, inStair(share), left, up) }));
+  const placedSparks = events
+    .filter((e) => e.kind === 'sparks' && e.at)
+    .map((e) => {
+      const [x, y, z] = e.at as number[];
+      return { s: e.s, at: [x, z, -y] as [number, number, number] };
+    });
+  const sparks = placedSparks.length ? placedSparks : SPARKS.map(([share, left, up]) => ({ s: inStair(share), at: off(road, inStair(share), left, up) }));
   const drips = [
     ...STAIR_DRIPS.map(([share, left, up]) => off(road, inStair(share), left, up)),
     ...TUNNEL_DRIPS.map(([share, left, up]) => off(road, inFlood(share), left, up)),

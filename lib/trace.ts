@@ -54,6 +54,18 @@ export const trace = {
   along: 0,
   shape: [0, 0, 0, 0],
   trail: [] as TracePoint[],
+  /** Pinned (the boss's forks): where the point goes instead of its way (CSS px), and how far it's gone there, 0 to 1. */
+  pin: null as { x: number; y: number } | null,
+  pinned: 0,
+  /** Steering (the boss's forks): the pointer has it, nothing to follow; drawn so it's plain. */
+  steer: false,
+  /** Just back from steering: follow it again. */
+  back: false,
+  /** Something to keep it round (the boss, CSS px, where he is on the view): it wanders close about this, eased. Null: over the whole view. */
+  centre: null as { x: number; y: number } | null,
+  near: 0,
+  anchorX: 0,
+  anchorY: 0,
   /** How far the point's gone in all this go (CSS px). */
   way: 0,
   /** The trail dying away once it's over (1 down to 0), and whether it was lost rather than let go. */
@@ -89,6 +101,8 @@ export function startTrace(x: number, y: number, px = x, py = y) {
     dying: 0,
     lost: false,
   });
+  r.anchorX = r.centre?.x ?? x;
+  r.anchorY = r.centre?.y ?? y;
   r.shape = [0, 1, 2, 3].map(() => Math.random() * Math.PI * 2);
   r.trail.length = 0;
   r.way = 0;
@@ -139,15 +153,36 @@ export function updateTrace(dt: number, allowed: boolean) {
   r.along += dt * r.pace;
   const a = r.along;
   const [p, q, s, u] = r.shape;
-  const gx = (0.5 + 0.34 * Math.sin(a + p) + 0.08 * Math.sin(a * 2.3 + q)) * w;
-  const gy = (0.4 + 0.24 * Math.sin(a * 1.37 + s) + 0.05 * Math.sin(a * 3.1 + u)) * h;
+  let gx = (0.5 + 0.34 * Math.sin(a + p) + 0.08 * Math.sin(a * 2.3 + q)) * w;
+  let gy = (0.4 + 0.24 * Math.sin(a * 1.37 + s) + 0.05 * Math.sin(a * 3.1 + u)) * h;
+  r.near += ((r.centre ? 1 : 0) - r.near) * Math.min(1, dt * 2);
+  if (r.near > 0.002) {
+    // Close about what it's kept round, or the middle of the view while that's out of sight, and clear of the bike and the edges either way.
+    const short = Math.min(w, h);
+    r.anchorX += ((r.centre?.x ?? w * 0.5) - r.anchorX) * Math.min(1, dt * 3);
+    r.anchorY += ((r.centre?.y ?? h * 0.4) - r.anchorY) * Math.min(1, dt * 3);
+    const nx = Math.max(w * 0.14, Math.min(w * 0.86, r.anchorX + short * (0.11 * Math.sin(a + p) + 0.03 * Math.sin(a * 2.3 + q))));
+    const ny = Math.max(h * 0.16, Math.min(h * 0.6, r.anchorY + short * (0.08 * Math.sin(a * 1.37 + s) + 0.02 * Math.sin(a * 3.1 + u))));
+    gx += (nx - gx) * r.near;
+    gy += (ny - gy) * r.near;
+  }
   // (It sets out from the button, easing onto its way.)
   const e = Math.min(1, r.t / 1.1);
   const out = e * e * (3 - 2 * e);
   const lastX = r.x;
   const lastY = r.y;
+  // (Over to the pointer quickly; back on its way slowly enough to be followed.)
+  r.pinned += ((r.pin ? 1 : 0) - r.pinned) * Math.min(1, dt * (r.pin ? 7 : 2.2));
+  if (r.pinned < 0.002) r.pinned = 0;
   r.x = r.fromX + (gx - r.fromX) * out;
   r.y = r.fromY + (gy - r.fromY) * out;
+  if (r.pinned > 0 && r.pin) {
+    r.x += (r.pin.x - r.x) * r.pinned;
+    r.y += (r.pin.y - r.y) * r.pinned;
+  } else if (r.pinned > 0) {
+    r.x += (lastX - r.x) * r.pinned;
+    r.y += (lastY - r.y) * r.pinned;
+  }
   r.way += Math.hypot(r.x - lastX, r.y - lastY);
   r.trail.push({ x: r.x, y: r.y, age: 0, s: r.way });
   if (r.teaching) {

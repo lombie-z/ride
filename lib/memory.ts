@@ -69,6 +69,8 @@ export type Round = {
 
 /** Beats (s): before the first light, the wrong answer shown, a round cleared, and how long the end holds before a press counts. */
 const BEAT = { lead: 0.55, fail: 1.9, pass: 0.95, end: 0.9 };
+/** How long the cue that says what to track holds the round back: when it's new (a door's first round, or the rule's changed), and when it's the same again. */
+const CUE = { fresh: 1.3, again: 0.8 };
 /** How long a round's point of light takes to get to what it lights (s). */
 export const SPARK = 0.5;
 
@@ -100,7 +102,7 @@ type Move = { tile: number; fromX: number; fromY: number; toX: number; toY: numb
 type Hue = { from: number; to: number; chroma: number };
 export type Step = { telegraph: number; time: number; age: number; moves: Move[]; hues: Hue[]; links: [number, number][] };
 
-export type MemoryEvent = { type: 'tone'; truth: number } | { type: 'twist' | 'wrong' | 'key' | 'won' | 'lost' | 'locked' | 'go' };
+export type MemoryEvent = { type: 'tone'; truth: number } | { type: 'twist' | 'wrong' | 'key' | 'won' | 'lost' | 'locked' | 'go' | 'cue' };
 
 export type MemoryOptions = {
   /** The rounds to play. */
@@ -123,6 +125,8 @@ export type MemoryOptions = {
   review?: 'rules' | 'doors';
   /** What the overlay dresses it in. */
   look?: object;
+  /** How far the view goes to data behind it (0 to 1): 0.5 unless it's told. */
+  haze?: number;
   onWin?: () => void;
   onLose?: () => void;
 };
@@ -132,6 +136,9 @@ export const memory = {
   status: 'idle' as Status,
   phase: 'off' as Phase,
   rule: 'c' as Rule,
+  /** The cue before a round's showing, saying what to track: its seconds, and the rule it last said (null: not yet this game). */
+  cue: 0,
+  cuedRule: null as Rule | null,
   rounds: 1,
   /** Which round (from 0). */
   round: 0,
@@ -250,6 +257,9 @@ function show() {
   m.step = null;
   m.hintSpent = false;
   m.hintFlash = 0;
+  m.cue = m.cuedRule === m.rule ? CUE.again : CUE.fresh;
+  m.cuedRule = m.rule;
+  m.events.push({ type: 'cue' });
   enter('show');
 }
 
@@ -513,6 +523,7 @@ export function startMemory(options: MemoryOptions) {
   m.fail = null;
   m.hint = null;
   m.events.length = 0;
+  m.cuedRule = null;
   m.teaching = !m.taught;
   rest();
   m.status = 'playing';
@@ -621,7 +632,7 @@ function refreshFaces() {
 /** Runs the game on (dt: the frame's real time). */
 export function updateMemory(dt: number) {
   const m = memory;
-  m.haze += ((m.open ? 0.5 : 0) - m.haze) * Math.min(1, dt * (m.open ? 5 : 4));
+  m.haze += ((m.open ? (m.options.haze ?? 0.5) : 0) - m.haze) * Math.min(1, dt * (m.open ? 5 : 4));
   if (!m.open) return;
   m.clock += dt;
   // The first go's twist is slower, so there's time to see what's being shown.
@@ -638,7 +649,7 @@ export function updateMemory(dt: number) {
     const stretch = m.teaching ? 1.5 : 1;
     const lit = cfg.lit * stretch;
     const beat = lit + cfg.gap * stretch;
-    const t = m.phaseT - BEAT.lead;
+    const t = m.phaseT - m.cue - BEAT.lead;
     if (t >= m.sequence.length * beat) twist();
     else if (t >= 0) {
       const i = Math.floor(t / beat);

@@ -1,8 +1,9 @@
 import { Color, Vector3 } from 'three';
+import { boss } from './boss';
 import { course, fogAt } from './course';
 import { portal } from './portal';
 import { ride } from './ride';
-import { SECTION_TABLE, sections } from './sections';
+import { SECTION_TABLE, sections, spiralAir, stairAir } from './sections';
 
 // Each city's light: its sky, sun, haze, the grade's tones and the fill from its sky and ground (lib/course.ts ZONES).
 // Riding from the green city's night into the chrome city, the night gives way to its sunset; from each city on to the
@@ -131,6 +132,48 @@ export const LOOKS: (Look | null)[] = [
   },
 ];
 
+/** The boss's road (art/boss/SITE.md): the run's alarm red, thick and close; the ring's cold arc-light blue, the far side of the pit just lost in it. */
+const RUN_LOOK: Look = {
+  top: new Color('#120303'),
+  horizon: new Color('#1e0504'),
+  glow: new Color('#ff3a20').multiplyScalar(0.3),
+  cloudLit: new Color('#1e0504'),
+  cloudShade: new Color('#120303'),
+  haze: new Color(SECTION_TABLE.run.haze),
+  light: new Color('#ff5a40'),
+  lightIntensity: 0.55,
+  sun: v3(0.2, 1, 0.1).normalize(),
+  fogNear: SECTION_TABLE.run.fogNear,
+  fogFar: SECTION_TABLE.run.fogFar,
+  clouds: 0,
+  tone: { shadow: v3(1.04, 0.95, 0.94), mid: v3(1.03, 0.98, 0.96), highlight: v3(1.02, 1.0, 0.97) },
+  saturation: 1.15,
+  exposure: 0.08,
+  hemiSky: new Color('#ff7a5c'),
+  hemiGround: new Color('#3a0a06'),
+  hemi: 0.75,
+};
+const RING_LOOK: Look = {
+  top: new Color('#0a1330'),
+  horizon: new Color('#14264f'),
+  glow: new Color('#9cc4ff').multiplyScalar(0.4),
+  cloudLit: new Color('#14264f'),
+  cloudShade: new Color('#0a1330'),
+  haze: new Color(SECTION_TABLE.ring.haze),
+  light: new Color('#c4d8ff'),
+  lightIntensity: 1.1,
+  sun: v3(-0.2, 1, 0.15).normalize(),
+  fogNear: SECTION_TABLE.ring.fogNear,
+  fogFar: SECTION_TABLE.ring.fogFar,
+  clouds: 0,
+  tone: { shadow: v3(0.92, 0.97, 1.08), mid: v3(0.97, 1.0, 1.05), highlight: v3(1.0, 1.02, 1.06) },
+  saturation: 1.05,
+  exposure: 0.08,
+  hemiSky: new Color('#a8c4ff'),
+  hemiGround: new Color('#1c2c50'),
+  hemi: 0.95,
+};
+
 /**
  * The light now: how far from the green city's night it is (`day`, 0 to 1), and the blend of the cities' looks (its
  * sun in the world, turned with each city). Updated each frame by components/three/ride.tsx.
@@ -176,6 +219,15 @@ function sunOf(k: number, out: Vector3) {
   return out.copy(leg.sun ?? (LOOKS[k] as Look).sun).applyAxisAngle(UP, leg.yaw);
 }
 
+const pushed = new Vector3();
+/** Takes the light now toward a look on the boss's road. */
+function towards(to: Look, t: number) {
+  for (const key of ['top', 'horizon', 'glow', 'cloudLit', 'cloudShade', 'haze', 'light', 'hemiSky', 'hemiGround'] as const) look[key].lerp(to[key], t);
+  for (const key of ['lightIntensity', 'fogNear', 'fogFar', 'clouds', 'saturation', 'exposure', 'hemi'] as const) look[key] += (to[key] - look[key]) * t;
+  for (const key of ['shadow', 'mid', 'highlight'] as const) look.tone[key].lerp(to.tone[key], t);
+  look.sun.lerp(to.sun, t).normalize();
+}
+
 export function updateLook() {
   const tr = ride.transition;
   const k = ride.zone;
@@ -197,17 +249,50 @@ export function updateLook() {
   look.sun.lerpVectors(sunA, sunB, t).normalize();
   // Down the core's stairwell, thickening at its foot, and its tunnel's own, closer than the rest of the core.
   const w = ride.drive.section;
-  if (k === 4 && tr.placed && w > 0) {
+  if (k === 4 && tr.placed && w > 0 && !boss.phase) {
     const { stair, flood } = SECTION_TABLE;
     // (Clearing over the first of the water, where the two glbs change places.)
     const tunnel = easeTo((ride.drive.s - tr.at - sections.flood.from) / 60);
     const thick = ride.drive.s - tr.at >= sections.flood.from ? 1 : fogAt(ride.drive.s);
-    const near = stair.fogNear + (stair.thickNear - stair.fogNear) * thick;
-    const far = stair.fogFar + (stair.thickFar - stair.fogFar) * thick;
+    // (Each level of the stairwell has its own air: art/core/stair_plan.py.)
+    const air = stairAir(ride.drive.s - tr.at);
+    const near = (air?.near ?? stair.fogNear) + (stair.thickNear - (air?.near ?? stair.fogNear)) * thick;
+    const far = (air?.far ?? stair.fogFar) + (stair.thickFar - (air?.far ?? stair.fogFar)) * thick;
     look.fogNear += (near + (flood.fogNear - near) * tunnel - look.fogNear) * w;
     look.fogFar += (far + (flood.fogFar - far) * tunnel - look.fogFar) * w;
-    look.haze.lerp(sectionHaze.lerpColors(stairHaze, floodHaze, tunnel), w);
+    look.haze.lerp(sectionHaze.lerpColors(air?.haze ?? stairHaze, floodHaze, tunnel), w);
+    if (air) {
+      const here = (1 - tunnel) * w;
+      look.hemi *= 1 + (air.fill - 1) * here;
+      look.lightIntensity *= 1 + (air.fill - 1) * here;
+      look.hemiSky.lerp(air.light, here);
+      look.light.lerp(air.light, here);
+    }
   }
+  // The boss's road: red from the alarm, its lamps turning; the ring's blue from the exit shutter.
+  if (boss.red > 0) {
+    towards(RUN_LOOK, boss.red);
+    // (Each lap of the spiral has its own air: art/boss/run_plan.py.)
+    const air = spiralAir(boss.u);
+    if (air) {
+      const here = boss.red * (1 - boss.cold);
+      look.fogNear += (air.near - look.fogNear) * here;
+      look.fogFar += (air.far - look.fogFar) * here;
+      look.haze.lerp(air.haze, here);
+      look.hemi *= 1 + (air.fill - 1) * here;
+      look.lightIntensity *= 1 + (air.fill - 1) * here;
+      look.hemiSky.lerp(air.light, here);
+      look.light.lerp(air.light, here);
+    }
+    const turning = 1 + (0.45 - 0.45 * boss.cold) * Math.sin(boss.t * 6.5);
+    look.lightIntensity *= turning;
+    look.hemi *= turning;
+    // (The core's chamber is lit by its own bake, green, which no light of ours takes to red: while the bike's in it, a push in the grade, turning with the lamps.)
+    const chamber = boss.red * (1 - easeTo((boss.u - sections.boss.from) / 70)) * (0.72 + 0.28 * Math.sin(boss.t * 6.5));
+    if (chamber > 0)
+      for (const key of ['shadow', 'mid', 'highlight'] as const) look.tone[key].multiply(pushed.set(1 + 0.6 * chamber, 1 - 0.5 * chamber, 1 - 0.5 * chamber));
+  }
+  if (boss.cold > 0) towards(RING_LOOK, boss.cold);
   // In the dark, through one of the hive's holes (lib/portal.ts): no sun, only a dim red to show the bike by.
   if (portal.state === 'fall') {
     look.light.copy(DARK_LIGHT);

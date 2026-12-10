@@ -8,6 +8,7 @@ import { BEATS, devFlag as flag, isLightDevice, journey, landingAt, pixelSize } 
 import { ride } from '@/lib/ride';
 import { Bike } from './bike';
 import { Biome } from './biome';
+import { BossScene } from './boss-scene';
 import { City } from './city';
 import { CoreDoors } from './core-doors';
 import { DriveStreet } from './drive';
@@ -152,6 +153,7 @@ export default function JourneyCanvas({ onReady, onProgress }: { onReady: () => 
         <CoreDoors />
         <PortalLoader />
         <SectionFx />
+        <BossScene />
         <HoloMap />
         <StartAt />
       </Suspense>

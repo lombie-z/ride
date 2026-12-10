@@ -26,7 +26,7 @@ import { DRACO_PATH } from './biome';
 import { CITY_URL, WINDOW, WINDOW_WARM } from './city';
 import { StreetRiders } from './street-riders';
 import { weathered } from './weathered';
-import { RideMirror } from './wet-road';
+import { BranchMirror, branchStrips, RideMirror } from './wet-road';
 
 // The endless street the bike rides into: past the far end of the city's freeway deck, the road carries on in tiles that
 // are recycled ahead of the bike as it goes, each with its slab and pier, barriers and rails both sides, a lamp, and
@@ -346,6 +346,7 @@ export function DriveStreet() {
         }
       }
     }
+    branchStrips.count = 0;
     // A side street can reach forward past the bike long after its mouth has gone by: so from further back than the road.
     for (let k = Math.max(0, from - 13); k < from + tiles; k++) {
       if ((k + 1) * TILE > cityAt - CHROME_RAILS_BEFORE) break;
@@ -354,6 +355,7 @@ export function DriveStreet() {
     for (const f of FLYOVERS) {
       for (let x = Math.max(f.from, from); x < f.to && x < from + tiles; x++) buildFlyover(f, x);
     }
+    branchStrips.dirty = true;
     for (const key of Object.keys(parts) as PartName[]) {
       parts[key].count = counts[key];
       // (None of a part in range, no draw call for it.)
@@ -374,6 +376,23 @@ export function DriveStreet() {
       const turn = -s * b.angle;
       const [ma, mc] = point(length / 2 - 3, 0);
       put('asphalt', ma, mc, DECK_Y - SLAB.depth - 0.01, length + 6, SLAB.depth, width, turn);
+      // Its wet surface: the road's reflection, on the same plane, a hair under the road's so that one wins where they meet.
+      if (branchStrips.count < branchStrips.max) {
+        const edge = (width - 0.5) / 2;
+        let v = branchStrips.count * 12;
+        for (const [on, off] of [
+          [0, -edge],
+          [length, -edge],
+          [0, edge],
+          [length, edge],
+        ]) {
+          const [ca, cc] = point(on, off);
+          branchStrips.positions[v++] = road.endCentre.x + road.ahead.x * ca + side.x * cc;
+          branchStrips.positions[v++] = DECK_Y + 0.025;
+          branchStrips.positions[v++] = road.endCentre.z + road.ahead.z * ca + side.z * cc;
+        }
+        branchStrips.count++;
+      }
       for (const e of [-1, 1]) {
         const off = (e * width) / 2;
         // (Each edge starts where it meets the road's barrier.)
@@ -554,6 +573,7 @@ export function DriveStreet() {
       </group>
       <StreetRiders />
       <RideMirror />
+      <BranchMirror />
     </>
   );
 }

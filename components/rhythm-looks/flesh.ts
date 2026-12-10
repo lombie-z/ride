@@ -459,7 +459,15 @@ function over(g: CanvasRenderingContext2D, f: RhythmFrame) {
     if (show <= 0) continue;
     const [lx, ly] = look(c.x, c.y);
     f.label(String(c.number), c.x + lx * r, c.y + ly * r + 0.5, r * 0.9, '#ffeed6', show);
-    if (f.teaching) f.label('CLICK', c.x, c.y + r * 2.25, r * 1.05, '#ffeed6', 0.55 + 0.45 * Math.sin(now * 8));
+    if (f.teaching)
+      f.label(
+        typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches ? 'TAP' : 'CLICK',
+        c.x,
+        c.y + r * 2.25,
+        r * 1.05,
+        '#ffeed6',
+        0.55 + 0.45 * Math.sin(now * 8)
+      );
   }
   for (const b of f.bursts) {
     const x = b.x * w;

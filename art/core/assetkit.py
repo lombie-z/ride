@@ -21,6 +21,10 @@ _counts = {}
 
 
 def path(name):
+    # (BOSS_LITE: the phone version, where a piece has one.)
+    lite = os.path.join(ASSETS, name + '.lite.glb')
+    if os.environ.get('BOSS_LITE') and os.path.exists(lite):
+        return lite
     return os.path.join(ASSETS, name + '.glb')
 
 
@@ -86,6 +90,53 @@ def use(kit, name, fallback):
         p = Piece(kit, name, _import(name), 'asset')
     else:
         p = Piece(kit, name, [(fallback(), Matrix.Identity(4), name)], 'blockout')
+    _pieces[name] = p
+    return p
+
+
+def copy_material(m, name, emission=1.0, base=1.0):
+    """A material again under a new name, its light scaled and its base colour too (a texture's multiplied, which glTF exports as its factor). Once by name; None if there's none to copy (a grey stand-in)."""
+    old = bpy.data.materials.get(name)
+    if old is not None or m is None:
+        return old
+    new = m.copy()
+    new.name = name
+    nt = new.node_tree
+    node = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
+    if node is not None:
+        node.inputs['Emission Strength'].default_value *= emission
+        if base != 1.0:
+            sock = node.inputs['Base Color']
+            if sock.is_linked:
+                was = sock.links[0].from_socket
+                mix = nt.nodes.new('ShaderNodeMix')
+                mix.data_type = 'RGBA'
+                mix.blend_type = 'MULTIPLY'
+                mix.inputs['Factor'].default_value = 1.0
+                nt.links.new(was, mix.inputs['A'])
+                mix.inputs['B'].default_value = (base, base, base, 1.0)
+                nt.links.new(mix.outputs['Result'], sock)
+            else:
+                sock.default_value = tuple(v * base for v in sock.default_value[:3]) + (1.0,)
+    return new
+
+
+def variant(kit, base, suffix, remap=None, edit=None):
+    """Another piece made from one that's landed: the same mesh copied, materials swapped by name (remap, name to material), or reshaped (edit(me, local_matrix)). So it keeps the atlas it was baked on, and stays instanced."""
+    name = f'{base.name}_{suffix}'
+    if name in _pieces:
+        return _pieces[name]
+    parts = []
+    for me, local, part in base.parts:
+        copy = me.copy()
+        copy.name = f'{me.name}_{suffix}'
+        for i, m in enumerate(copy.materials):
+            if m and remap and m.name in remap:
+                copy.materials[i] = remap[m.name]
+        if edit:
+            edit(copy, local)
+        parts.append((copy, local, part))
+    p = Piece(kit, name, parts, base.source)
     _pieces[name] = p
     return p
 

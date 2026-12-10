@@ -1,10 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { boss } from '@/lib/boss';
+import { offTheBike } from '@/lib/boss-ending';
 import { course, inLength, ZONES } from '@/lib/course';
 import { music, startMusic, toggleMuted } from '@/lib/music';
 import { pressRhythm } from '@/lib/rhythm';
-import { featureHere, pressGhost, ride } from '@/lib/ride';
+import { featureHere, pressGhost, ride, startAt } from '@/lib/ride';
 import { releaseTrace, startTrace, trace } from '@/lib/trace';
 
 // The hit areas for the bike's controls (drawn in the canvas): real, invisible <button>s kept over them each frame, so
@@ -20,6 +22,8 @@ import { releaseTrace, startTrace, trace } from '@/lib/trace';
 // components/three/holomap.tsx).
 /** The boost button's feature in the zone the bike's in. */
 const feature = () => featureHere();
+/** How long the boss's way off waits for its second press (ms). */
+const LEAVE_ARMED = 3000;
 
 export function RideButton() {
   const button = useRef<HTMLButtonElement>(null);
@@ -28,6 +32,20 @@ export function RideButton() {
   const onButton = useRef<HTMLButtonElement>(null);
   const [mounted, setMounted] = useState(false);
   const [muted, setMuted] = useState(false);
+  // In the boss's fight, the way off: no map there. A second press within LEAVE_ARMED does it, as a fight's long to lose by a slip.
+  const [fighting, setFighting] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const leavingTimer = useRef(0);
+  const pressLeave = () => {
+    clearTimeout(leavingTimer.current);
+    if (leaving) {
+      setLeaving(false);
+      ride.request.back = true;
+      return;
+    }
+    setLeaving(true);
+    leavingTimer.current = window.setTimeout(() => setLeaving(false), LEAVE_ARMED);
+  };
   // (What was remembered: read once on the client, so the first render matches the server's.)
   useEffect(() => setMuted(music.muted), []);
   const flipSound = () => {
@@ -70,7 +88,20 @@ export function RideButton() {
   useEffect(() => {
     let raf = 0;
     let label = '';
+    let started = false;
+    let inFight = false;
     const tick = () => {
+      const nowInFight = ride.mounted && !!boss.phase && boss.phase !== 'ending' && !offTheBike();
+      if (nowInFight !== inFight) {
+        inFight = nowInFight;
+        setFighting(nowInFight);
+        if (!nowInFight) setLeaving(false);
+      }
+      // (A start link's put the rider on the bike without a press: the keys and wheel come with it.)
+      if (startAt && !started && ride.mounted) {
+        started = true;
+        setMounted(true);
+      }
       const el = button.current;
       if (el) {
         const { x, y, r, shown } = ride.screen;
@@ -82,14 +113,14 @@ export function RideButton() {
         el.style.transform = `translate(${left}px, ${top}px)`;
         el.style.width = `${Math.max(x1, x + pad) - left}px`;
         el.style.height = `${Math.max(y1, y + pad) - top}px`;
-        el.style.visibility = shown ? 'visible' : 'hidden';
+        el.style.visibility = shown && !offTheBike() ? 'visible' : 'hidden';
         const boost = boostButton.current;
         if (boost) {
           const b = ride.boostScreen;
           const hit = Math.max(24, b.r * 1.25);
           boost.style.transform = `translate(${b.x - hit}px, ${b.y - hit}px)`;
           boost.style.width = boost.style.height = `${hit * 2}px`;
-          boost.style.visibility = b.shown ? 'visible' : 'hidden';
+          boost.style.visibility = b.shown && !offTheBike() ? 'visible' : 'hidden';
         }
         for (const [b, r] of [
           [backButton.current, ride.mapBack],
@@ -303,6 +334,30 @@ export function RideButton() {
           >
             <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z" fill="currentColor" />
             {muted ? <path d="M16 9.5l5 5M21 9.5l-5 5" /> : <path d="M16 9a4.5 4.5 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" />}
+          </svg>
+        </button>
+      )}
+      {/* The boss's way off: two presses. */}
+      {fighting && (
+        <button
+          type="button"
+          aria-label={leaving ? 'Press again to get off the bike' : 'Get off the bike'}
+          onClick={pressLeave}
+          className="pointer-events-auto absolute right-16 bottom-4 flex h-10 min-w-10 cursor-pointer items-center justify-center gap-2 rounded-full bg-black/55 px-2.5 font-mono text-[#9dff7a] text-xs outline-none backdrop-blur-sm focus-visible:ring-2 focus-visible:ring-[#7dff6a]"
+        >
+          {leaving && <span>GET OFF?</span>}
+          <svg
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M13 4H6v16h7M10 12h10M16.5 8.5 20 12l-3.5 3.5" />
           </svg>
         </button>
       )}

@@ -24,7 +24,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { course, legToWorld, pathAt, ZONES } from '@/lib/course';
 import { devFlag } from '@/lib/journey';
 import { ENTRY_BLACK, PORTAL_ZONE, PORTALS, portal } from '@/lib/portal';
-import { anchors, leftBehind, ride } from '@/lib/ride';
+import { anchors, leftBehind, ride, startAt } from '@/lib/ride';
 import { zoneEnvMap } from './bike';
 import { DRACO_PATH } from './biome';
 import { precompile } from './precompile';
@@ -285,7 +285,8 @@ export function PortalLoader() {
   const [go, setGo] = useState(false);
   const asked = useRef(false);
   useFrame(() => {
-    if (asked.current || ride.mount < 0.5) return;
+    // (Not for a boss start: lib/ride.ts startAt.)
+    if (asked.current || ride.mount < 0.5 || startAt?.boss) return;
     if (!(ride.zone > PORTAL_ZONE - 1 || (ride.zone === PORTAL_ZONE - 1 && ride.transition.placed))) return;
     asked.current = true;
     if (!ZONES[PORTAL_ZONE] || devFlag('noportal')) return;

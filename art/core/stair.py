@@ -4,13 +4,14 @@ landed in art/out/assets, else its grey stand-in (art/core/blockout.py). So a re
   blender --background --factory-startup --python art/core/stair.py        (STAIR_LEN, FLOOD_LEN, LAB_DOOR_S, HALL_X: road_sections.py)
 
 The moving pieces aren't in the glb: they're empties, City5.Moving.<name>.<i>, each with the asset, its place and the stretch of road its
-clip's scrubbed over. Shared meshes export as GPU instances.
+clip's scrubbed over. Shared meshes export as GPU instances. What differs from lap to lap is all in art/core/stair_plan.py.
 """
 import math
 import os
 import sys
 
 import bpy
+from mathutils import Matrix
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -18,6 +19,7 @@ sys.dont_write_bytecode = True
 import assetkit  # noqa: E402
 import blockout as B  # noqa: E402
 import road_sections as R  # noqa: E402
+import stair_plan as PLAN  # noqa: E402
 
 SLOPE_A = math.atan(R.SLOPE)
 ROAD = None
@@ -109,6 +111,7 @@ def place(kit, _pieces):
     while z > R.z_side(n) - 32.0:
         rows.append(z)
         z -= 16.0
+    panels = _wall_panels(kit)
     for w in range(4):
         for zb in rows:
             for Bc in (-14.0, 0.0, 14.0):
@@ -126,7 +129,7 @@ def place(kit, _pieces):
                 z_out = R.z_side(n - 1) - R.FLIGHT_DROP
                 if w == n % 4 and Bc == 14.0 and zb + 16.0 > z_out - 10.0 and zb < z_out + 12.0:
                     continue
-                p('stair_wall_panel').put(_p(w, R.WALL, b, zb), B.yaw(Y(w, math.pi / 2)), grp=G)
+                panels[_wall_of(zb)].put(_p(w, R.WALL, b, zb), B.yaw(Y(w, math.pi / 2)), grp=G)
     # Its lid.
     for A_ in (-14.0, 0.0, 14.0):
         for B_ in (-22.0, -8.0, 6.0):
@@ -159,89 +162,151 @@ def place(kit, _pieces):
             p('light_red_strip').put(_p(k, R.SIDE_A - R.RAIL_D + 0.03, b_, zs + 0.5), B.yaw(Y(k, -math.pi / 2), SLOPE_A), grp=G)
             _lamp(_p(k, R.WALL - 2.0, b_, zs + 3.0), RED, 160)
 
-    # --- The ring: per side, its flight, rails, the landing it comes down on, the wall's dressing.
-    torn, tight = mo['torn'], mo['tight']
+    # --- The ring: per side, its flight, rails, the landing it comes down on, and what stair_plan.py's row for it says.
+    torn = mo['torn']
     p('stair_landing').put(_p(0, R.SIDE_A, R.SIDE_A, R.Z0), B.yaw(Y(0)), grp=G)
     # Moment 3: the ramp, mirrored to bank to its left (the asset banks right; here the wall's on the left, the void's on the right).
     p('stair_wall_ramp').put(_p(0, R.SIDE_A, R.RAMP_B, R.Z0), B.yaw(Y(0, -math.pi / 2)), (1.0, -1.0, 1.0), grp=G)
     B.stencil(kit, 5).put(_p(0, R.WALL - 0.05, -2.0, R.Z0 + 3.0), B.yaw(Y(0, math.pi / 2)), grp=G)
     _lamp(_p(0, R.WALL - 4.0, 2.0, R.Z0 + 5.0), RED, 500)
+    strip = _strips(kit)
+    pools = {c: B.pool(kit, c) for c in ('red', 'green', 'white', 'flick')}
+    tube_flick = _variant(kit, p('light_ceiling_tube'), 'flick', {'City5Panel': _flicker('City5Panel', 'City5FlickPanel')})
+    rubble = _rubble(kit)
     for k in range(n):
+        row = {**PLAN.DEFAULT, **PLAN.SIDES.get(k, {})}
         zt = R.z_side(k)
         zf = zt - R.FLIGHT_DROP
         h = Y(k, -math.pi / 2)
-        tighter = k >= tight
         last = k == n - 1
+
+        def on_steps(b_, zt=zt):
+            """The steps' noses at b."""
+            return zt - (R.VOID - b_) * R.SLOPE
+
         if k == torn:
             p('stair_flight_torn').put(_p(k, R.SIDE_A, R.VOID, zt), B.yaw(h), grp=G)
-            MOVING.append({'name': 'flight_collapse', 'loc': _p(k, R.SIDE_A, R.VOID, zt), 'yaw': h, 's': _s_window(road, k, -70.0, -8.0)})
-            MOVING.append({'name': 'debris_set', 'loc': _p(k, R.SIDE_A, 0.0, zt - 8.0), 'yaw': h, 's': _s_window(road, k, -50.0, 40.0)})
             # The landing's free edges, and the wrecked rail.
             # (Out over the gap on the void's side, clear of the line off the edge.)
             p('rail_bent').put(_p(k, R.SIDE_A - R.RAIL_D, R.VOID, zt), B.yaw(Y(k)), (1.0, -1.0, 1.0), grp=G)
         else:
             p('stair_flight_12').put(_p(k, R.SIDE_A, R.VOID, zt), B.yaw(h), grp=G)
-            p('rail_12').put(_p(k, R.SIDE_A - R.RAIL_D, R.VOID, zt), B.yaw(h), grp=G)
-            if k != 0:   # (the wall's dive comes down over it on the first)
-                p('rail_12').put(_p(k, R.SIDE_A + R.RAIL_D, R.VOID, zt), B.yaw(h), grp=G)
+            for d, kind in ((-1, row['right']), (1, row['left'])):
+                a_ = R.SIDE_A + d * R.RAIL_D
+                if kind == 'rail':
+                    p('rail_12').put(_p(k, a_, R.VOID, zt), B.yaw(h), grp=G)
+                elif kind in ('stub', 'bent'):
+                    p('rail_12').put(_p(k, a_, R.VOID, zt), B.yaw(h), (0.34, 1.0, 1.0), grp=G)
+                elif kind == 'foot':
+                    p('rail_12').put(_p(k, a_, -2.0, on_steps(-2.0)), B.yaw(h), (0.34, 1.0, 1.0), grp=G)
+                if kind == 'bent':
+                    p('rail_bent').put(_p(k, a_, 2.0, on_steps(2.0)), B.yaw(Y(k)), (1.0, -1.0, 1.0), grp=G)
         p('stair_landing').put(_p(k, R.SIDE_A, -R.SIDE_A, zf), B.yaw(Y(k)), grp=G)
-        p('hazard_trim').put(_p(k, 8.0, -R.WALL + 1.2, zf), B.yaw(Y(k)), grp=G)
+        if row['trim']:
+            p('hazard_trim').put(_p(k, 8.0, -R.WALL + 1.2, zf), B.yaw(Y(k)), grp=G)
         # The rail round the landing's inner corner: the 2 m of edge a flight leaves free on each side.
-        if not last and k + 1 != torn:
+        if not last and k + 1 != torn and row['corner']:
             p('rail_flat_16').put(_p(k, R.VOID, -R.VOID, zf), B.yaw(Y(k)), (2.1 / 16.0, 1.0, 1.0), grp=G)
             p('rail_flat_16').put(_p(k, R.VOID, -R.VOID, zf), B.yaw(h), (2.1 / 16.0, 1.0, 1.0), grp=G)
 
-        # The left wall: pipes down the flight, close by the rail, red strips over them.
-        if k != 0 and k != torn:
-            p('pipe_cluster_12').put(_p(k, R.WALL, -R.VOID, zf + 1.9), B.yaw(Y(k, math.pi / 2), -SLOPE_A), grp=G)
-        if k != 0:
-            for b in (-3.0, 3.0):
-                zs = zt - (R.VOID - b) * R.SLOPE
-                # On the left rail's kick and on the wall over the pipes.
-                p('light_red_strip').put(_p(k, R.WALL, b, zs + 4.0), B.yaw(Y(k, math.pi / 2), -SLOPE_A), grp=G)
-                if k != torn:
-                    p('light_red_strip').put(_p(k, R.SIDE_A - R.RAIL_D + 0.03, b, zs + 0.3), B.yaw(h, SLOPE_A), grp=G)
-                    p('light_red_strip').put(_p(k, R.SIDE_A + R.RAIL_D - 0.03, b, zs + 0.3), B.yaw(Y(k, math.pi / 2), -SLOPE_A), grp=G)
-            _lamp(_p(k, R.WALL - 1.5, 0.0, zt - 2.5 + 3.0), RED, 120)
-        # The landing's walls, turn about: the level's plate facing up the flight; a window, a door or a fan on the left wall.
+        # The left wall, down the flight.
+        down = B.yaw(Y(k, math.pi / 2), -SLOPE_A)
+        for what in row['pipes']:
+            if what == 'cluster':
+                p('pipe_cluster_12').put(_p(k, R.WALL, -R.VOID, zf + 1.9), down, grp=G)
+            elif what == 'high':
+                p('pipe_cluster_12').put(_p(k, R.WALL, -R.VOID, zf + 5.4), down, grp=G)
+            elif what in ('big', 'bigs'):
+                p('pipe_big_12').put(_p(k, R.WALL - 1.0, -R.VOID, zf + 2.4), down, grp=G)
+                if what == 'bigs':
+                    p('pipe_big_12').put(_p(k, R.WALL - 1.0, -R.VOID, zf + 4.2), down, grp=G)
+            elif what == 'tray':
+                p('cable_tray_12').put(_p(k, R.WALL, -R.VOID, zf + 5.0), down, grp=G)
+            elif what == 'bundle':
+                p('cable_bundle_12').put(_p(k, R.WALL - 0.5, -R.VOID, zf + 7.2), down, grp=G)
+        # Strips: on the wall over the pipes, on each rail's kick. Lit, flickering or dead, as its row has them.
+        where = (('wall', 3.0), ('wall', -3.0), ('left', 3.0), ('left', -3.0), ('right', 3.0), ('right', -3.0))
+        for (side, b), state in zip(where, row['strips']):
+            if state == '.' or (side != 'wall' and k == torn):
+                continue
+            kind = row[side] if side != 'wall' else 'rail'
+            # (No rail there, no strip on it.)
+            if kind == 'none' or (kind in ('stub', 'bent') and b < 0) or (kind == 'foot' and b > 0):
+                continue
+            zs = on_steps(b)
+            if side == 'wall':
+                strip[state].put(_p(k, R.WALL, b, zs + 4.0), B.yaw(Y(k, math.pi / 2), -SLOPE_A), grp=G)
+            elif side == 'left':
+                strip[state].put(_p(k, R.SIDE_A + R.RAIL_D - 0.03, b, zs + 0.3), B.yaw(Y(k, math.pi / 2), -SLOPE_A), grp=G)
+            else:
+                strip[state].put(_p(k, R.SIDE_A - R.RAIL_D + 0.03, b, zs + 0.3), B.yaw(h, SLOPE_A), grp=G)
+            if state in 'of':
+                _lamp(_p(k, R.WALL - 1.5 if side == 'wall' else R.SIDE_A, b, zs + 2.5), RED, 90 if state == 'o' else 40)
+        # What's on the left wall, and on the wall ahead.
+        for name, b, over in row['wall']:
+            _on_wall(p, tube_flick, k, b, zf + over, name, road, G)
+        for name, a_, over in row['end']:
+            if name == 'light_ceiling_tube':
+                p(name).put(_p(k, a_, -R.WALL + 0.4, zf + over), B.yaw(Y(k)) @ B.yaw(0.0, 0.0, math.pi / 2), grp=G)
+                _lamp(_p(k, a_, -R.WALL + 3.0, zf + over - 1.0), WHITE, 300)
+            else:
+                p(name).put(_p(k, a_, -R.WALL, zf + over), B.yaw(Y(k)), grp=G)
+        for b in row['dangle']:
+            p('cable_bundle_12').put(_p(k, R.WALL - 0.7, b, on_steps(b) + 13.0), B.yaw(Y(k, math.pi / 2), math.radians(84.0)), grp=G)
+        # The level's plate.
         lvl = _level(zf, drop)
-        if k % 2 == 0:
-            B.stencil(kit, lvl).put(_p(k, R.SIDE_A + 1.0, -R.WALL + 0.05, zf + 5.2), B.yaw(Y(k)), grp=G)
-            _lamp(_p(k, R.SIDE_A + 1.0, -R.WALL + 3.0, zf + 6.0), WHITE, 60)
-        if k % 4 == 1:
-            p('panel_green_data').put(_p(k, R.WALL, -13.0, zf + 2.4), B.yaw(Y(k, math.pi / 2)), grp=G)
-            p('junction_box').put(_p(k, R.WALL, -9.5, zf + 2.0), B.yaw(Y(k, math.pi / 2)), grp=G)
-            _lamp(_p(k, R.WALL - 2.0, -13.0, zf + 2.5), GREEN, 80)
-        elif k % 4 == 3:
-            p('door_steel').put(_p(k, R.WALL, -14.0, zf), B.yaw(Y(k, math.pi / 2)), grp=G)
-            p('light_ceiling_tube').put(_p(k, R.WALL - 0.4, -14.0, zf + 8.0), B.yaw(Y(k, math.pi / 2)) @ B.yaw(0.0, 0.0, math.pi / 2), grp=G)
-            _lamp(_p(k, R.WALL - 3, -14.0, zf + 7.0), WHITE, 300)
-        elif k % 8 == 2:
-            p('wall_fan').put(_p(k, R.WALL, -14.0, zf + 5.0), B.yaw(Y(k, math.pi / 2)), grp=G)
-        elif k % 8 == 6:
-            p('wall_ladder').put(_p(k, R.WALL, -9.0, zf), B.yaw(Y(k, math.pi / 2)), grp=G)
-
-        # Moment 6: tighter. A beam over each flight and each landing's way on, pipes overhead and on the void's side, cables, beacons, steam.
-        if tighter and not last:
-            zm = zt - R.FLIGHT_DROP / 2
-            p('stair_beam_low').put(_p(k, R.SIDE_A, 0.0, zm + 1.0 + 5.5 + 0.7), B.yaw(h), grp=G)
+        if row['plate']:
+            at, c, over, size = row['plate']
+            if at == 'end':
+                B.stencil(kit, lvl).put(_p(k, c, -R.WALL + 0.05, zf + over), B.yaw(Y(k)), size, grp=G)
+                _lamp(_p(k, c, -R.WALL + 3.0, zf + over + 0.8), WHITE, 60)
+            else:
+                B.stencil(kit, lvl).put(_p(k, R.WALL - 0.05, c, zf + over), B.yaw(Y(k, math.pi / 2)), size, grp=G)
+                _lamp(_p(k, R.WALL - 3.0, c, zf + over + 0.8), WHITE, 60)
+        # Overhead, on the road's edges, and across it.
+        for side in row['over']:
+            if side == 'wall':
+                p('pipe_big_12').put(_p(k, R.SIDE_A + 3.5, R.VOID, zt + 7.0), B.yaw(h, SLOPE_A), grp=G)
+            else:
+                p('pipe_big_12').put(_p(k, R.SIDE_A - 6.8, R.VOID, zt + 1.6), B.yaw(h, SLOPE_A), grp=G)
+        for b in row['beams']:
+            p('stair_beam_low').put(_p(k, R.SIDE_A, b, on_steps(b) + 1.0 + 5.5 + 0.7), B.yaw(h), grp=G)
+        if row['lbeam']:
             p('stair_beam_low').put(_p(k, R.SIDE_A, -R.VOID - 1.0, zf + 1.0 + 5.5 + 0.7), B.yaw(h), grp=G)
-            p('pipe_big_12').put(_p(k, R.SIDE_A + 3.5, R.VOID, zt + 7.0), B.yaw(h, SLOPE_A), grp=G)
-            p('pipe_big_12').put(_p(k, R.SIDE_A - 6.8, R.VOID, zt + 1.6), B.yaw(h, SLOPE_A), grp=G)
-            p('cable_tray_12').put(_p(k, R.WALL, -R.VOID, zf + 5.0), B.yaw(Y(k, math.pi / 2), -SLOPE_A), grp=G)
-            p('light_beacon_red').put(_p(k, R.WALL - 0.05, 2.0, zm + 3.4), B.yaw(Y(k, math.pi / 2)) @ B.yaw(0.0, 0.0, -math.pi / 2), grp=G)
-            _lamp(_p(k, R.SIDE_A, 0.0, zm + 4.5), RED, 90)
-            if (k - tight) % 3 == 0:
-                # A sheared pipe at the wall, its mouth across the road.
-                loc = _p(k, R.WALL - 0.6, 1.0, zm + 3.0)
-                p('pipe_broken').put(loc, B.yaw(Y(k, math.pi)), grp=G)
-                EVENTS.append({'kind': 'steam', 's': round(R.s_of_side(road, k, 1.0, 3.5), 1), 'at': [round(v, 2) for v in loc], 'dir': round(Y(k, math.pi), 4)})
-            if (k - tight) % 3 == 1:
-                p('pipe_valve').put(_p(k, R.WALL - 1.4, -R.VOID - 3.0, zf + 7.0), B.yaw(Y(k, -math.pi / 2)), grp=G)
-            if (k - tight) % 4 == 2:
-                MOVING.append({'name': 'beam_swing', 'loc': _p(k, R.SIDE_A, 0.0, zm + 13.0), 'yaw': h, 's': _s_window(road, k, -55.0, -5.0)})
-            if (k - tight) == 5:
-                MOVING.append({'name': 'shutter_slam', 'loc': _p(k, R.SIDE_A, 0.0, zm + 12.5), 'yaw': h, 's': _s_window(road, k, -24.0, -8.0)})
+        # Light on the wet: a pool down the steps, or on the landing.
+        for colour, where_, across, long_, wide in row['pools']:
+            if where_ == 'flight':
+                pools[colour].put(_p(k, R.SIDE_A + across, 0.0, on_steps(0.0) + 0.08), B.yaw(h, SLOPE_A), (long_, wide, 1.0), grp=G)
+            else:
+                pools[colour].put(_p(k, R.SIDE_A + across, -R.SIDE_A, zf + 0.05), B.yaw(h), (long_, wide, 1.0), grp=G)
+        if row['rubble']:
+            rubble.put(_p(k, R.WALL - 3.2, -R.WALL + 3.2, zf), B.yaw(Y(k, 0.7)), grp=G)
+
+    # Sparks: stair_plan.py's, at their places.
+    for k, a_, b, over in PLAN.SPARKS:
+        if k >= n:
+            continue
+        at = _p(k, a_, b, R.z_side(k) - (R.VOID - b) * R.SLOPE + over)
+        EVENTS.append({'kind': 'sparks', 's': round(R.s_of_side(road, k, b), 1), 'at': [round(v, 2) for v in at]})
+    # What moves.
+    for k, name, b, a_, b_ in PLAN.MOVES:
+        # (The plan's for today's 26 sides; a stairwell of another length keeps what fits, its torn flight wherever road_sections.py puts it.)
+        k = torn if name == 'flight_collapse' else k
+        if k >= n:
+            continue
+        zt = R.z_side(k)
+        h = Y(k, -math.pi / 2)
+        if name == 'flight_collapse':
+            MOVING.append({'name': name, 'loc': _p(k, R.SIDE_A, R.VOID, zt), 'yaw': h, 's': _s_window(road, k, a_, b_)})
+        elif name == 'debris_set':
+            at = (R.SIDE_A if k == torn else 6.0, 0.0, zt - 8.0)
+            MOVING.append({'name': name, 'loc': _p(k, *at), 'yaw': h, 's': _s_window(road, k, a_, b_)})
+        else:
+            up = {'beam_swing': 13.0, 'shutter_slam': 12.5}[name]
+            MOVING.append({'name': name, 'loc': _p(k, R.SIDE_A, b, zt - (R.VOID - b) * R.SLOPE + up), 'yaw': h, 's': _s_window(road, k, a_, b_)})
+    # The air, by side, for the site's fog and fill.
+    EVENTS.extend(_air(road))
+    EVENTS.sort(key=lambda e: e['s'])
 
     # --- Moment 7: the way out. The last side's landing, on through the wall: flights between walls, under a lid, down into the water, into the tube.
     k = n - 1
@@ -301,6 +366,100 @@ def place(kit, _pieces):
     SHOTS.update(_shots(road))
 
 
+def _wall_of(zb):
+    """Which lap's walls a row of panels, zb at its foot, stands beside."""
+    if zb >= -16.0:
+        return 'stained'
+    k = (R.Z0 - (zb + 8.0)) / R.FLIGHT_DROP
+    return PLAN.WALLS[min(max(int(k // 4), 0), len(PLAN.WALLS) - 1)]
+
+
+def _variant(kit, base, suffix, remap):
+    """A piece again with some of its materials swapped: by name, name to material. None of them there (a grey stand-in), the piece as it is."""
+    return assetkit.variant(kit, base, suffix, {k: v for k, v in remap.items() if v is not None})
+
+
+def _wall_panels(kit):
+    p = B.piece(kit, 'stair_wall_panel')
+    B.piece(kit, 'rail_12')    # (Brings the rust and the riveted steel in.)
+    B.piece(kit, 'stair_flight_12')
+    get = bpy.data.materials.get
+    return {
+        'stained': p,
+        'wet': _variant(kit, p, 'wet', {'City5StainedConcrete': get('City5WetConcrete')}),
+        'rust': _variant(kit, p, 'rust', {'City5StainedConcrete': get('City5SectionRust')}),
+        'steel': _variant(kit, p, 'steel', {'City5StainedConcrete': get('City5RivetedSteel')}),
+    }
+
+
+def _flicker(name, new):
+    """A lamp's material under a new name for the site to flicker (core-sections.tsx goes by `Flick`): the name keeps its ending, the site's glow."""
+    return assetkit.copy_material(bpy.data.materials.get(name), new)
+
+
+def _strips(kit):
+    """The red strip three ways: lit, failing, dead."""
+    s = B.piece(kit, 'light_red_strip')
+    get = bpy.data.materials.get
+    return {
+        'o': s,
+        'f': _variant(kit, s, 'flick', {'City5LampGlowRed': _flicker('City5LampGlowRed', 'City5FlickGlowRed'), 'City5LampHotRed': _flicker('City5LampHotRed', 'City5FlickHotRed')}),
+        'x': _variant(kit, s, 'dead', {'City5LampGlowRed': assetkit.copy_material(get('City5LampGlowRed'), 'City5LampDeadGlow', 0.05), 'City5LampHotRed': assetkit.copy_material(get('City5LampHotRed'), 'City5LampDeadHot', 0.015)}),
+    }
+
+
+def _rubble(kit):
+    """debris_set's chunks heaped in a corner, about 6 m across, standing on z 0."""
+    whole = assetkit.use(kit, 'debris_set', lambda: B.piece(kit, 'stair_beam_low').parts[0][0])
+    heap = ((0.0, 0.0, 0.9, 0.3), (2.6, 0.8, 0.5, 1.4), (-0.6, 2.4, 0.6, 2.5), (1.4, -2.0, 0.4, 4.0), (-2.4, -0.6, 0.45, 5.2))
+    parts = []
+    for (me, _l, name), (x, y, z, turn) in zip(whole.parts, heap):
+        parts.append((me, Matrix.Translation((x, y, z)) @ Matrix.Rotation(turn, 4, 'Z') @ Matrix.Rotation(turn * 0.6, 4, 'X'), name))
+    return assetkit.Piece(kit, 'stair_rubble', parts, whole.source)
+
+
+def _on_wall(p, tube_flick, k, b, z, name, road, G):
+    """One of a side's wall pieces, by its row in stair_plan.py, on the wall to its left."""
+    Y = R.canon_yaw
+    face = B.yaw(Y(k, math.pi / 2))
+    tube = face @ B.yaw(0.0, 0.0, math.pi / 2)
+    if name == 'light_ceiling_tube':
+        p(name).put(_p(k, R.WALL - 0.4, b, z), tube, grp=G)
+        _lamp(_p(k, R.WALL - 3, b, z - 1.0), WHITE, 300)
+    elif name == 'light_ceiling_flick':
+        tube_flick.put(_p(k, R.WALL - 0.4, b, z), tube, grp=G)
+        _lamp(_p(k, R.WALL - 3, b, z - 1.0), WHITE, 120)
+    elif name == 'pipe_broken':
+        # A sheared pipe at the wall, its mouth across the road, that blows as the rider's on it.
+        loc = _p(k, R.WALL - 0.2, b, z)
+        p(name).put(loc, B.yaw(Y(k, math.pi)), grp=G)
+        EVENTS.append({'kind': 'steam', 's': round(R.s_of_side(road, k, b, 3.5), 1), 'at': [round(v, 2) for v in loc], 'dir': round(Y(k, math.pi), 4)})
+    elif name == 'pipe_valve':
+        p(name).put(_p(k, R.WALL - 1.4, b, z), B.yaw(Y(k, -math.pi / 2)), grp=G)
+    elif name == 'light_beacon_red':
+        p(name).put(_p(k, R.WALL - 0.05, b, z), face @ B.yaw(0.0, 0.0, -math.pi / 2), grp=G)
+        _lamp(_p(k, R.WALL - 3.0, b, z), RED, 200)
+    elif name == 'light_green_cage':
+        p(name).put(_p(k, R.WALL, b, z), face, grp=G)
+        _lamp(_p(k, R.WALL - 2.0, b, z), GREEN, 160)
+    elif name == 'panel_green_data':
+        p(name).put(_p(k, R.WALL, b, z), face, grp=G)
+        _lamp(_p(k, R.WALL - 2.0, b, z), GREEN, 80)
+    else:
+        p(name).put(_p(k, R.WALL, b, z), face, grp=G)
+
+
+def _air(road):
+    """stair_plan.py's AIR with each knot's place on the road. The site blends between them (lib/sections.ts stairAir)."""
+    out = []
+    n = road['n']
+    for side, haze, near, far, light, fill, env in PLAN.AIR:
+        k = min(int(side), n - 2)
+        s0, s1 = R.s_of_side(road, k), R.s_of_side(road, k + 1)
+        out.append({'kind': 'air', 's': round(s0 + (s1 - s0) * (side - k), 1), 'haze': haze, 'near': near, 'far': far, 'light': light, 'fill': fill, 'env': env})
+    return out
+
+
 def _s_window(road, k, a, b):
     s = R.s_of_side(road, k)
     return [round(s + a, 1), round(s + b, 1)]
@@ -321,6 +480,9 @@ def _shots(road):
         'm7': {'s': road['length'] - 58.0, 'title': '7 fog, the glow, the last flight'},
         'm7b': {'s': road['length'] - 14.0, 'title': '7 into the black water'},
     }
+    # One a level, the same spot on a flight: what differs lap by lap.
+    for k_ in (2, 6, 9, 11, 14, 17, 21, 24):
+        shots[f'k{k_}'] = {'s': R.s_of_side(road, k_, 4.0), 'title': f'side {k_}, near the top of its flight'}
     _ = s_hug, n
     return shots
 

@@ -10,7 +10,15 @@ import { HEART, ride } from './ride';
 /** How long a ring takes to close (s), how far off its landing a click's perfect or still good, and the run's length. */
 export const RHYTHM = { approach: 0.8, perfect: 0.11, good: 0.27, count: 6 };
 
-export type Circle = { point: number; x: number; y: number; at: number; number: number };
+export type Circle = {
+  point: number;
+  x: number;
+  y: number;
+  at: number;
+  number: number;
+  /** Pinned to something that moves (the boss's legs): where it is now, x and y as shares of the view, r its radius in CSS px. Else it's at its sigil's point. */
+  follow?: () => { x: number; y: number; r: number };
+};
 export type Burst = { x: number; y: number; age: number; kind: 'perfect' | 'good' | 'miss'; number: number };
 
 /** A point round a circle of radius 1, by angle (degrees clockwise from the top). */
@@ -91,6 +99,16 @@ export const SIGILS: { points: [number, number][]; closed: boolean }[] = [
   },
 ];
 
+/** Stage two's three: a triangle round him. */
+export const TRIAD: { points: [number, number][]; closed: boolean } = {
+  points: [
+    [0, -0.3],
+    [0.8, 0.5],
+    [-0.8, 0.5],
+  ],
+  closed: true,
+};
+
 export const rhythm = {
   active: false,
   /** The first circle's been hit: no more stopping to show how. */
@@ -111,6 +129,14 @@ export const rhythm = {
   /** Which of its points were hit, in order. */
   drawn: [] as (boolean | undefined)[],
   circles: [] as Circle[],
+  /** Someone else's game on these circles (the boss's legs): it pushes them itself and hears how each landed. No run, no sigil, no boost at the end. */
+  owner: null as ((c: Circle, kind: Burst['kind']) => void) | null,
+  /** The boss's fire (lib/boss-fight.ts): hears how each landed, and the run's end instead of its boost. */
+  fire: null as { land: (kind: Burst['kind']) => void; done: (hits: number) => void } | null,
+  /** A shorter run of the boss's own (stage two's three): its points in order and whether they close, in place of a sigil. */
+  run: null as { points: [number, number][]; closed: boolean } | null,
+  /** Which of components/rhythm-looks is forced, over `?rhythm=` (null: that): the fire's brand. */
+  look: null as number | null,
   bursts: [] as Burst[],
   /** The flash as the boost hits (1 down to 0): 666 reached. */
   burn: 0,
@@ -124,12 +150,15 @@ export const rhythm = {
 /** The heart's period now: quicker with the pump, and through the run. */
 export const heartPeriod = () => HEART.period - HEART.quicken * Math.max(ride.drive.pump, rhythm.active ? rhythm.landed / RHYTHM.count : 0);
 
-function beatAfter(time: number) {
+export function beatAfter(time: number) {
   const beat = heartPeriod();
   const toBeat = (1 - ride.drive.phase) * beat;
   const from = rhythm.clock + toBeat;
   return from + Math.ceil(Math.max(0, time - from) / beat) * beat;
 }
+
+/** How many circles this run has. */
+export const runCount = () => rhythm.run?.points.length ?? RHYTHM.count;
 
 function spawn() {
   const r = rhythm;
@@ -148,8 +177,12 @@ function stop() {
 /** The run's over, 666 landed: the boost, as hard as it was clean; nothing at all if none were hit. */
 function finish() {
   const r = rhythm;
-  const score = r.hits / RHYTHM.count;
+  const score = r.hits / runCount();
   stop();
+  if (r.fire) {
+    r.fire.done(r.hits);
+    return;
+  }
   if (!r.hits) return;
   r.burn = 1;
   const d = ride.drive;
@@ -160,12 +193,19 @@ function finish() {
 function land(c: Circle, kind: Burst['kind']) {
   const r = rhythm;
   r.circles.splice(r.circles.indexOf(c), 1);
+  if (r.owner) {
+    if (kind === 'miss') r.glare = Math.min(1, r.glare + 0.45);
+    r.bursts.push({ x: c.x, y: c.y, age: 0, kind, number: c.number });
+    r.owner(c, kind);
+    return;
+  }
   r.drawn[r.landed] = kind !== 'miss';
   r.landed++;
+  r.fire?.land(kind);
   if (kind !== 'miss') r.hits++;
   else r.glare = Math.min(1, r.glare + 0.45);
   r.bursts.push({ x: c.x, y: c.y, age: 0, kind, number: c.number });
-  if (r.landed >= RHYTHM.count) finish();
+  if (r.landed >= runCount()) finish();
 }
 
 function hit(c: Circle, off: number) {
@@ -229,12 +269,13 @@ export function updateRhythm(dt: number, allowed: boolean) {
     r.blinkAt = 2.5 + Math.random() * 5;
   }
   for (const b of r.bursts) b.age += dt;
-  while (r.bursts.length && r.bursts[0].age > 0.6) r.bursts.shift();
+  // (Pinned to a leg, it's gone with the leg: no hanging about where it was.)
+  while (r.bursts.length && r.bursts[0].age > (r.owner ? 0.36 : 0.6)) r.bursts.shift();
   if (!r.active || r.teaching) return;
   for (const c of [...r.circles]) {
     if (r.clock - c.at <= RHYTHM.good) continue;
     land(c, 'miss');
     if (!r.active) return;
   }
-  if (r.landed + r.circles.length < RHYTHM.count && r.clock >= r.nextAt - RHYTHM.approach) spawn();
+  if (!r.owner && r.landed + r.circles.length < runCount() && r.clock >= r.nextAt - RHYTHM.approach) spawn();
 }

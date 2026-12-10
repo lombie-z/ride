@@ -3,8 +3,9 @@
 import { PerspectiveCamera } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
-import { PerspectiveCamera as Looker, MathUtils, type PerspectiveCamera as PerspectiveCameraImpl, Quaternion, Vector3 } from 'three';
-import { course, type Shot } from '@/lib/course';
+import { Euler, PerspectiveCamera as Looker, MathUtils, type PerspectiveCamera as PerspectiveCameraImpl, Quaternion, Vector3 } from 'three';
+import { boss } from '@/lib/boss';
+import { course, courseAt, type Shot } from '@/lib/course';
 import { hallShown } from '@/lib/doors';
 import { BEATS, heroStageSize, journey, journeyProgress, landingAt, PRE_ROLL, TRACK_FRAMES } from '@/lib/journey';
 import { rhythm } from '@/lib/rhythm';
@@ -26,6 +27,11 @@ const COMPOSED_ASPECT = 16 / 9;
 const BIKE_SHARE = 0.6;
 const MAX_LANDING_FOV = 75;
 const tanHalf = (fov: number) => Math.tan(MathUtils.degToRad(fov / 2));
+// On the bike on a tall screen: below this aspect the view widens to hold what this aspect would, up to the limit, and slides so the bike's two
+// buttons stay centred, however the road's turned it (portraitShift, a share of the view's width).
+const RIDER_ASPECT = 0.8;
+const MAX_TALL_FOV = 105;
+let portraitShift = 0;
 
 /** public/journey.json, exported from JourneyCam by art/export-journey.py: [x, y, z, qx, qy, qz, qw, fov] per frame. */
 type Track = number[][];
@@ -66,6 +72,11 @@ const riderUp = new Vector3();
 const riderBack = new Vector3();
 const bikeTurn = new Quaternion();
 const viewTurn = new Quaternion();
+// On the boss's road (lib/boss.ts boss.view): the road's frame, the look into the bend about its up, the view along it (a camera looks down its -z), then pitched, as art/boss/blockout.py's stills do.
+const roadTurn = new Quaternion();
+const roadEuler = new Euler(0, 0, 0, 'YZX');
+const ALONG_X = new Quaternion().setFromAxisAngle(Y_AXIS, -Math.PI / 2);
+const DEGREES = Math.PI / 180;
 
 /** Sample the track at progress p (0-1) into position/quaternion, returning the vertical FOV. */
 function sample(track: Track, p: number, position: Vector3, quaternion: Quaternion) {
@@ -100,7 +111,7 @@ export function JourneyCamera() {
   }, []);
 
   // Before everything else each frame, so the rest reads this frame's journey position.
-  useFrame((state) => {
+  useFrame((state, delta) => {
     const cam = camera.current;
     if (!cam) return;
     const { width, height } = state.size;
@@ -185,6 +196,16 @@ export function JourneyCamera() {
       riderQuaternion.multiply(
         viewTurn.setFromAxisAngle(X_AXIS, -MathUtils.lerp(RIDER_PITCH, SECTION_PITCH, section) + rattle * RATTLE.view * Math.sin(t * 109))
       );
+      const bv = boss.view;
+      const roadHere = bv.w > 0 ? courseAt(ride.drive.s) : null;
+      if (roadHere) {
+        roadTurn
+          .setFromEuler(roadEuler.set(roll, roadHere.yaw, ride.drive.pitch))
+          .multiply(viewTurn.setFromAxisAngle(Y_AXIS, bv.look * DEGREES))
+          .multiply(ALONG_X)
+          .multiply(viewTurn.setFromAxisAngle(X_AXIS, -bv.pitch * DEGREES));
+        riderQuaternion.slerp(roadTurn, bv.w);
+      }
       // At speed: the view widens a little and the road buzzes up through the bars.
       const pace = Math.min(1, ride.drive.speed / CRUISE);
       // (Not off the ground, and not with the ride slowed to a stop; a landing's thump, though.)
@@ -201,7 +222,7 @@ export function JourneyCamera() {
       const { fire, draw } = ride.drive;
       cam.fov = MathUtils.lerp(
         cam.fov,
-        MathUtils.lerp(RIDER_FOV + 12 * Math.min(1, pace * pace), SECTION_FOV, section) +
+        MathUtils.lerp(MathUtils.lerp(RIDER_FOV + 12 * Math.min(1, pace * pace), SECTION_FOV, section), bv.fov, bv.w) +
           10 * ride.drive.surge +
           14 * ride.drive.pump +
           20 * fire +
@@ -211,6 +232,12 @@ export function JourneyCamera() {
       );
       if (fire > 0.01) cam.position.y += fire * 0.012 * (Math.sin(t * 53) + 0.7 * Math.sin(t * 89));
       cam.filmOffset *= 1 - e;
+      if (aspect < RIDER_ASPECT) {
+        cam.fov = Math.min(Math.max(cam.fov, MAX_TALL_FOV * e), MathUtils.radToDeg(2 * Math.atan(tanHalf(cam.fov) * Math.sqrt(RIDER_ASPECT / aspect))));
+        const mid = ride.boostScreen.shown ? (ride.screen.x + ride.boostScreen.x) / 2 : ride.screen.x;
+        portraitShift = MathUtils.clamp(portraitShift + ((mid - width / 2) / width) * Math.min(1, delta * 4), -0.45, 0.45);
+        cam.filmOffset += portraitShift * e * 2 * tanHalf(cam.fov) * aspect * cam.getFilmWidth();
+      } else portraitShift = 0;
     }
     // Pulled up in a city: the camera eases off the bike to its arrival shot.
     const tr = ride.transition;
@@ -235,6 +262,7 @@ export function JourneyCamera() {
       cam.position.lerp(arrivalEye, a);
       cam.quaternion.slerp(looker.quaternion, a);
       cam.fov = MathUtils.lerp(cam.fov, fitted.fov, a);
+      cam.filmOffset *= 1 - a;
     }
     // (Close in on the bike, the near plane has to be too, however far the ride has gone from the planter.)
     cam.near = ride.mount > 0 ? 0.04 : Math.max(0.03, cam.position.distanceTo(HERO_TARGET) * 0.002);
@@ -242,8 +270,10 @@ export function JourneyCamera() {
     // (Indoors, in the core, nothing past its fog need be drawn: most of its 7 km is culled by this.)
     // (And less again down its stairwell and tunnel, lib/sections.ts: their fog's far closer.)
     // (Till the hall's in sight, through the bulkhead.)
+    // (On the boss's road, its own.)
+    const coreU = ride.drive.s - tr.at;
     const inSection =
-      ride.zone === 4 && tr.placed && !(ride.drive.s - tr.at > sections.flood.from && hallShown(ride.drive.s - tr.at)) ? sectionAt(ride.drive.s - tr.at) : null;
+      ride.zone === 4 && tr.placed && (coreU >= sections.boss.from || !(coreU > sections.flood.from && hallShown(coreU))) ? sectionAt(coreU) : null;
     cam.far = inSection
       ? SECTION_TABLE[inSection].far
       : ride.zone === 4 && tr.placed && ride.drive.s > tr.at + 41

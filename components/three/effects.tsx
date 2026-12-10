@@ -15,6 +15,9 @@ import {
 import { useRef } from 'react';
 import { type Mesh, ShaderChunk, type Sphere, Vector3 } from 'three';
 import { TRACE_LOOKS } from '@/components/trace-looks';
+import { boss } from '@/lib/boss';
+import { metal } from '@/lib/boss-metal';
+import { three } from '@/lib/boss-three';
 import { devFlag, journey, landingAt, smoothstep } from '@/lib/journey';
 import { look } from '@/lib/look';
 import { memory } from '@/lib/memory';
@@ -126,19 +129,24 @@ export function Effects({ sun, pixel }: { sun: Mesh | null; pixel: number }) {
     // (Surging, the blur deepens and the look in use treats the edges of the view: components/trace-looks.)
     // (Launched from the slingshot, it streaks harder still and flames lick in round the view.)
     // (Eased here as well: a boost can be cut off at a stroke, at a new zone or pulling up, and the view's edge still has to leave.)
-    const surgeNow = ride.mount * ride.drive.surge;
+    // (Stage two's metal's the same stuff on the same glass.)
+    const surgeNow = ride.mount * Math.max(ride.drive.surge, metal.edge);
     shownSurge.current += (surgeNow - shownSurge.current) * Math.min(1, delta * (surgeNow > shownSurge.current ? 8 : 2.6));
     if (shownSurge.current < 0.002 && surgeNow === 0) shownSurge.current = 0;
     const surge = shownSurge.current;
     const fire = ride.mount * ride.drive.fire;
     // (In the hive the veins show the heart's beat faintly even unpumped, so the rhythm's there to tap to.)
-    const hive = ride.mount * (featureHere() === 'heartbeat' ? 1 : 0);
+    // (Not on the boss's legs, whose circles use the same button: it's the cold cathedral there, no veins.)
+    const hive = ride.mount * (featureHere() === 'heartbeat' && !rhythm.owner && boss.phase !== 'two' ? 1 : 0);
     const veins = hive * (0.18 + 0.82 * Math.max(ride.drive.pump, rhythm.active ? (0.5 * rhythm.landed) / RHYTHM.count : 0));
     // (The core's boost as data; and part of the way there behind a door's memory lock.)
     const ghost = Math.max(ride.mount * ride.ghost.amount, memory.haze);
     const blur = devFlag('noblur')
       ? 0
-      : ride.mount * Math.min(1, ride.drive.speed / CRUISE) ** 1.5 * (1 + 0.8 * surge + 0.8 * fire + 2.4 * ride.drive.pump - 0.45 * ghost);
+      : ride.mount *
+        Math.min(1, ride.drive.speed / CRUISE) ** 1.5 *
+        (1 + 0.8 * surge + 0.8 * fire + 2.4 * ride.drive.pump - 0.45 * ghost) *
+        (three.stage === 'copy' || three.stage === 'burst' || three.stage === 'circles' || boss.phase === 'two' ? 0.4 : 1);
     if (speedBlur.current) speedBlur.current.set(Math.min(blur, 3.4), surge, fire, veins, ride.drive.beat, hive * Math.min(1, ride.drive.pump * 1.5), ghost);
     if (speedBlur.current) speedBlur.current.surgeLook = trace.look;
     gate(speedBlur.current, blur > 0.002 || surge > 0.002 || fire > 0.002 || veins > 0.002 || ghost > 0.002);

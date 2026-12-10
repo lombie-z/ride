@@ -50,10 +50,14 @@ Both in `lib/doors.ts`' table. Set the bulkhead's `at` to 6624 (the flood glb's 
 - Fog: `fog` thickens over the stair's last 14%, from s 5030; it and the green glow (`City5ShaftGlow`, the shaft's floor) grow to the water. Tunnel's own light, as in the image.
 - Steam (`fx/steam-burst.png`): stair's `events` kind `steam`, each with `s`, `at`, `dir`, from a sheared pipe across the road. Four of them, moment 6.
 
+## Each lap a different place
+
+`art/core/stair_plan.py` is what differs lap by lap, one row a side, for today's 26 sides: rails, lamps (lit, failing, dead), pipes, wall pieces, stencils, light pools, beams; steam, sparks and what moves at their places. Its `AIR` is in the road's `events` (kind `air`, with `sparks` and `steam`): `lib/sections.ts` stairAir blends it by `u` for `lib/look.ts` (fog, fill) and core-sections.tsx (the reflection's share). Materials named `Flick` fail on the site (core-sections.tsx). Stills: shots `k2`, `k6` and so on, by side.
+
 ## Moving pieces
 
 Not in the glb. Empties `City5.Moving.<asset>.<i>`: place and yaw, extras `asset`, `s0`, `s1` (metres along this section, add `s0` of the road). Load `art/out/assets/<asset>.glb` and scrub its clip from s0 to s1:
-flight_collapse (the torn flight; it topples to the road's right, the shaft's side, as modelled), debris_set, three beam_swings, one shutter_slam. flight_collapse's clip starts whole, over stair_flight_torn's stump: show it until its clip's done, the stump after.
+flight_collapse (the torn flight; it topples to the road's right, the shaft's side, as modelled), three debris_sets, four beam_swings, three shutter_slams (`stair_plan.py` MOVES: the road's turning all the way, so each is only in frame from about 30 m short of it to about 14). flight_collapse's clip starts whole, over stair_flight_torn's stump: show it until its clip's done, the stump after.
 
 ## Loading, a section at a time
 
@@ -63,4 +67,4 @@ Each glb stands alone, in the core's frame. Hold two at most, around a join; the
 - Flood to hall: load during the tunnel. `City5.SealFar` is the room's far opening: hide it once the hall's shown. Drop the flood 40 m into the hall.
 - Hall and shaft overlap in plan (the hall's sunk through it): only ever one at a time.
 - city5.glb's deck and dashes are in two at the lab's door: group `Road` runs to the lip (door + 10), group `RoadHall` from LAB_END (door + 8), both unsunk in the glb. Sink `Hall`, `Core` and `RoadHall` together (zone-city.tsx, by lib/sections.ts hallSink()).
-- Size: stair 760 objects, 163k tris drawn, 1.1 MB; flood 1427 objects, 480k drawn, 0.8 MB (37 and 23 unique meshes, instanced). Cables are most of the flood's: thin them if it's slow.
+- Size: stair 679 objects, 144k tris drawn, 1.18 MB; flood 1427 objects, 480k drawn, 0.8 MB (37 and 23 unique meshes, instanced). Cables are most of the flood's: thin them if it's slow.

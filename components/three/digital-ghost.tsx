@@ -21,7 +21,7 @@ import {
 import { MeshSurfaceSampler } from 'three/examples/jsm/math/MeshSurfaceSampler.js';
 import { ZONES } from '@/lib/course';
 import { isLightDevice } from '@/lib/journey';
-import { anchors, featureHere, ride } from '@/lib/ride';
+import { anchors, featureHere, ride, startAt } from '@/lib/ride';
 import { DRACO_PATH } from './biome';
 import { precompile } from './precompile';
 
@@ -305,7 +305,8 @@ function CreatureLoader() {
   const [go, setGo] = useState(false);
   const asked = useRef(false);
   useFrame(() => {
-    if (asked.current || ride.mount < 0.5) return;
+    // (No ghost on the boss's road: not for a start there.)
+    if (asked.current || ride.mount < 0.5 || startAt?.boss) return;
     const heading = ride.zone >= ZONES.length - 2 || featureHere() === 'ghost';
     if (!heading) return;
     asked.current = true;

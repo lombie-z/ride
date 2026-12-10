@@ -47,6 +47,9 @@ const HUES = { hues: true };
 const BOTH = { moves: true, hues: true };
 const WILD = { ...BOTH, pairs: 2, ring: true };
 
+/** How long the core's own road is, the boss's run and ring aside (lib/ring.ts: they go on making the road longer). */
+export const coreRoadLength = () => sections.boss.coreEnd || inLength(course.legs[4]);
+
 /** How far the chamber's mouth stands short of the core's road's end (art/core/kit.py MOUTH_BACK), so it's right however long the road is. */
 const MOUTH_BACK = 130.43;
 
@@ -111,7 +114,7 @@ export const DOORS = [
   {
     name: "The chamber's mouth",
     get at() {
-      return inLength(course.legs[4]) - MOUTH_BACK;
+      return coreRoadLength() - MOUTH_BACK;
     },
     stand: 30,
     width: 40,
@@ -220,7 +223,7 @@ export function updateDoors(dt: number) {
   if (memory.open || !ride.mounted || ride.mount < 0.95 || !ride.drive.cruise || ride.transition.arrived) return;
   const stop = doorStop();
   const leg = course.legs[4];
-  if (leg.in && ride.drive.s < leg.at + inLength(leg) && ride.drive.s > stop - 1 && ride.drive.speed < 0.6 && !doorState[nextShut()]?.opened)
+  if (leg.in && ride.drive.s < leg.at + coreRoadLength() && ride.drive.s > stop - 1 && ride.drive.speed < 0.6 && !doorState[nextShut()]?.opened)
     openGame(nextShut());
 }
 

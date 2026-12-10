@@ -211,6 +211,53 @@ def stencil(kit, level):
     return p
 
 
+def _pool_alpha():
+    """A lamp's light on a wet floor: broken patches, longer along X, fading out to a soft rectangle's edge, never solid. Black: the alpha does the work."""
+    N = 128
+    rng = np.random.default_rng(23)
+    yy, xx = np.mgrid[0:N, 0:N]
+    u, v = (xx + 0.5) / N * 2 - 1, (yy + 0.5) / N * 2 - 1
+
+    def layer(cx, cy):
+        # Value noise, tiling not needed: a coarse grid up to N by smooth interpolation, cx across X, cy across Y.
+        g = rng.random((cy + 2, cx + 2))
+        x, y = (xx / N) * cx, (yy / N) * cy
+        i, j = x.astype(int), y.astype(int)
+        fx, fy = x - i, y - j
+        fx, fy = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
+        return (g[j, i] * (1 - fx) + g[j, i + 1] * fx) * (1 - fy) + (g[j + 1, i] * (1 - fx) + g[j + 1, i + 1] * fx) * fy
+
+    patches = 0.55 * layer(3, 7) + 0.3 * layer(6, 16) + 0.15 * layer(12, 40)
+    broken = np.clip((patches - 0.38) / 0.26, 0, 1)
+    edge = np.clip((1 - np.abs(u)) / 0.45, 0, 1) * np.clip((1 - np.abs(v)) / 0.55, 0, 1)
+    edge = edge * edge * (3 - 2 * edge)
+    alpha = np.clip(edge * (0.4 + 0.6 * broken), 0, 1)
+    return np.dstack([np.zeros((N, N)), np.zeros((N, N)), np.zeros((N, N)), alpha])
+
+
+POOLS = {'red': ('City5PoolRed', (1.0, 0.05, 0.03), 0.38), 'green': ('City5PoolLed', (0.12, 0.9, 0.3), 0.3), 'white': ('City5PoolPanel', (0.72, 0.9, 0.8), 0.16), 'flick': ('City5FlickPoolPanel', (0.72, 0.9, 0.8), 0.16), 'amber': ('City5PoolAmberRed', (1.0, 0.36, 0.06), 0.2)}
+
+
+def pool(kit, colour):
+    """A lamp's light lying on the wet: a 1 x 1 quad, z up, its long streaks along X. Scale it to the place."""
+    key = f'_pool_{colour}'
+    if key in assetkit._pieces:
+        return assetkit._pieces[key]
+    if 'pool' not in kit._gen:
+        kit.register_texture('pool', _pool_alpha, jpeg=False)
+    name, col, strength = POOLS[colour]
+    mat = bpy.data.materials.get(name) or kit.material(name, (0.0, 0.0, 0.0), 0.9, vcol=False, tex='pool', emission=col, strength=strength, alpha_tex=True, spec=0.0)
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.new('UVMap')
+    f = bm.faces.new([bm.verts.new(c) for c in ((-0.5, -0.5, 0), (0.5, -0.5, 0), (0.5, 0.5, 0), (-0.5, 0.5, 0))])
+    for lp, c in zip(f.loops, ((0, 0), (1, 0), (1, 1), (0, 1))):
+        lp[uv].uv = c
+    me = kit.mesh_from(f'pool_{colour}', bm, [mat], recalc=False)
+    p = assetkit.Piece(kit, f'pool_{colour}', [(me, Matrix.Identity(4), f'pool_{colour}')], 'blockout')
+    assetkit._pieces[key] = p
+    return p
+
+
 def yaw(a, pitch=0.0, roll=0.0):
     """Turned a about z, tipped `pitch` (+ is +X going down), rolled about its own X."""
     return Matrix.Rotation(a, 3, 'Z') @ Matrix.Rotation(pitch, 3, 'Y') @ Matrix.Rotation(roll, 3, 'X')

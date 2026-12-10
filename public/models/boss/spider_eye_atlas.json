@@ -1,0 +1,25 @@
+{
+ "image": "spider_eye_atlas.png",
+ "cell": 128,
+ "grid": 4,
+ "halfWidth": 0.34375,
+ "poses": [
+  "stare",
+  "look_e",
+  "look_ne",
+  "look_n",
+  "look_nw",
+  "look_w",
+  "look_sw",
+  "look_s",
+  "look_se",
+  "half",
+  "slit",
+  "shut",
+  "miss",
+  "burst_flash",
+  "burst",
+  "socket"
+ ],
+ "source": "components/rhythm-looks/flesh.ts stare(), over()"
+}

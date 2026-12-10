@@ -28,7 +28,7 @@ import {
 import { course, type Path } from '@/lib/course';
 import { doorOpen, doorState } from '@/lib/doors';
 import { devFlag, isLightDevice, NO_MIRROR_LAYER, smoothstep } from '@/lib/journey';
-import { ride } from '@/lib/ride';
+import { ride, startAt } from '@/lib/ride';
 import { loadSectionAudio, playSectionSound, sectionImpact, updateSectionAudio } from '@/lib/section-audio';
 import { pathValue, placeSectionFx, type SectionFxPlaces, TUBE } from '@/lib/section-fx';
 import { sections } from '@/lib/sections';
@@ -497,7 +497,7 @@ function Live({ road }: { road: Path }) {
       for (let i = 0; i < places.steam.length; i++) {
         if (crossed(f.last, u, places.steam[i].s - 26, speed)) {
           f.bornSteam[i] = t;
-          playSectionSound(i % 2 ? 'steam-burst-short' : 'steam-burst', i % 2 ? 1 : 0.9);
+          playSectionSound('steam-burst-short', i % 2 ? 1 : 0.8);
         }
         age[i] = f.bornSteam[i] < 0 ? -1 : t - f.bornSteam[i];
       }
@@ -544,7 +544,8 @@ export function SectionFx() {
   useFrame(() => {
     if (road) return;
     const leg = course.legs[4];
-    if (ride.zone === 4 && leg.placed && leg.in && sections.spliced && ride.drive.s - leg.at > sections.stair.from - LOAD_AHEAD) setRoad(leg.in);
+    if (ride.zone === 4 && leg.placed && leg.in && sections.spliced && !startAt?.boss && ride.drive.s - leg.at > sections.stair.from - LOAD_AHEAD)
+      setRoad(leg.in);
   });
   return road && !devFlag('nosectionfx') ? <Live key={sections.stair.from} road={road} /> : null;
 }

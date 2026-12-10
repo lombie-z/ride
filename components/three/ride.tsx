@@ -16,6 +16,7 @@ import {
   SpriteMaterial,
   Vector3,
 } from 'three';
+import { askToRideOn, boss, bossScene, resetBoss, restartPhase, setPhase, updateBoss } from '@/lib/boss';
 import { course, courseCurve, groundAt, inLength, legIndexAt, placeAfter, resetCourse, rollAt, surfaceAt, ZONES } from '@/lib/course';
 import { doorState, doorStop, resetDoors, updateDoors } from '@/lib/doors';
 import { isLightDevice, journey, smoothstep } from '@/lib/journey';
@@ -51,6 +52,7 @@ import {
   WASH,
   WASH_FROM,
 } from '@/lib/ride';
+import { chooseRamp, nextSplit, relayLine, ringAt, ring as roadRing } from '@/lib/ring';
 import { boostCapAt, cruiseAt, heldAt, SURFACE, sectionAt, sectionLook, sections } from '@/lib/sections';
 import { trace, updateTrace } from '@/lib/trace';
 import { AT } from './bike';
@@ -67,6 +69,8 @@ const TRAIL = 0.32; // trail length, as a share of the flight
 const MOUNT_SECONDS = 2.2;
 // Through the ooze: the speed it bogs down to (m/s) and how hard it drags (m/s²).
 const MUCK_SPEED = 8;
+/** How much of its speed the desert's sand takes from it, unboosted. */
+const SAND_DRAG = 0.25;
 const CLEAR_SECONDS = 4;
 // The map: how long after the arrival shot settles, and how long the camera's return, the hands and the opening take.
 const MAP_AFTER = 3.5;
@@ -120,6 +124,15 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
         sections,
         doorState,
         closeMemory,
+        boss,
+        bossScene,
+        restartPhase,
+        setPhase,
+        chooseRamp,
+        nextSplit,
+        ringAt,
+        relayLine,
+        roadRing,
       };
     if (process.env.NODE_ENV === 'development') (window as unknown as { __trace?: unknown }).__trace = trace;
     const dt = Math.min(delta, 1 / 20);
@@ -218,6 +231,7 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
     updateGhost(dt);
     if (ghostLocked()) cutGhost();
     updateDoors(dt);
+    updateBoss(dt);
     updateTrace(dt, ride.mounted && ride.mount > 0.95 && feature === 'surge' && drive.cruise && !tr.arrived && !closing);
     const ghost = feature === 'ghost' ? ride.ghost.kick : 0;
     // A boost belongs to the zone it's used in: into the next, it's cut off, the bike shedding the speed quickly.
@@ -255,15 +269,21 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
       const coreU = ride.zone === 4 && tr.placed ? drive.s - tr.at : -1;
       const onSection = coreU >= 0 && sectionAt(coreU) !== null;
       if (coreU >= 0) cruise = cruiseAt(coreU, cruise, BRAKE);
+      // (The boss's phases can set their own: lib/boss.ts.)
+      if (boss.phase && boss.cruise !== null) cruise = boss.cruise;
       let want = ride.mount > 0.95 && drive.cruise ? cruise * (1 + boostHere() * kick) + drive.boost : 0;
       if (coreU >= 0) want = Math.min(want, Math.max(cruise, boostCapAt(coreU)));
       // (Drawn back, it holds back a little, like a bow.)
       want *= 1 - 0.35 * drive.draw;
+      // (The desert's sand drags at it where it's riding on a dune, unless a launch is carrying it through: a reason to boost into them.)
+      if (ride.zone === 3 && !drive.air && groundAt(drive.s) > 0.05) want *= 1 - SAND_DRAG * (1 - smoothstep(0, 0.3, kick));
       // In a city, the ride slows to pull up at the end of its road, the bike's spot there (until the visitor rides on).
       const leg = course.legs[ride.zone];
-      const roadEnd = tr.placed ? leg.at + inLength(leg) : Number.POSITIVE_INFINITY;
+      // (Not on the boss's road, which is always laid on ahead: it never arrives.)
+      const roadEnd = tr.placed && !boss.phase ? leg.at + inLength(leg) : Number.POSITIVE_INFINITY;
       // (Or short of it, at one of the core's doors while it's shut: lib/doors.ts. A shorter last stretch than the plaza's.)
-      const stop = Math.min(roadEnd, doorStop(), coreU >= 0 ? tr.at + heldAt(coreU) : Number.POSITIVE_INFINITY);
+      // (Or at one of the boss's: boss.stop.)
+      const stop = Math.min(roadEnd, doorStop(), coreU >= 0 ? tr.at + Math.min(heldAt(coreU), boss.stop) : Number.POSITIVE_INFINITY);
       if (tr.placed) {
         const left = stop - drive.s;
         // (Gently over the last stretch; hard on the brakes before it, so a surge or a launch runs on until near the end.)
@@ -289,8 +309,12 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
           if (drive.speed > MUCK_SPEED) drive.speed = Math.max(MUCK_SPEED, drive.speed - MUCK_DRAG * dt);
         }
         // (And takes the bends at a speed it can lean into, about 25° over: looking a little ahead for the next.)
-        // (Not through the core's stairwell and tunnel, or looking ahead into them: their corners have a radius of 7 m, taken leaning on their walls.)
-        if (drive.s > course.legs[1].at - 60 && !(sections.spliced && coreU > sections.stair.from - 130 && coreU < sections.hallFrom)) {
+        // (Not through the core's stairwell and tunnel, or looking ahead into them: their corners have a radius of 7 m, taken leaning on their walls. Nor on the boss's road, its spiral's R 48.)
+        if (
+          drive.s > course.legs[1].at - 60 &&
+          !(sections.spliced && coreU > sections.stair.from - 130 && coreU < sections.hallFrom) &&
+          coreU < sections.boss.from
+        ) {
           let curve = 0;
           for (let ahead = 0; ahead <= 60 + drive.speed; ahead += 10) curve = Math.max(curve, Math.abs(courseCurve(drive.s + ahead)));
           // (With the zone's feature going, it leans harder and takes them faster: the more its boost, the faster.)
@@ -347,6 +371,7 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
       drive.surge = 0;
       resetGhost();
       resetDoors();
+      resetBoss();
       Object.assign(drive, { pull: 0, draw: 0, release: 0, launch: 0, fire: 0, pump: 0 });
       if (ride.wash < 0 && drive.s > WASH_FROM) ride.wash = 0;
       // (Its height and lean stay till a wash has covered the screen: it may be well down a stairwell, on a wall.)
@@ -401,7 +426,7 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
         ride.zone = next;
         Object.assign(tr, { placed: true, at: course.legs[next].at, t: 0, arrived: false, arrive: 0, held: 0, map: 0 });
         drive.cruise = true;
-      }
+      } else if (tr.arrived && ride.zone === 4) askToRideOn();
     }
     // (Every change alike: over the road either side of where the next city's takes over.)
     tr.t = tr.placed ? smoothstep(tr.at - transitionLead(ride.zone), tr.at + transitionTail(ride.zone), drive.s) : 0;

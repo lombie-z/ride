@@ -3,7 +3,7 @@ import { smoothstep } from './journey';
 import { memory } from './memory';
 import { portal } from './portal';
 import { rhythm } from './rhythm';
-import { LAB_DOOR, ride } from './ride';
+import { ride } from './ride';
 import { trace } from './trace';
 
 // The music: each zone's piece (art/audio/hydrasynth, public/audio) looping on the Web Audio clock, handed from one to the next
@@ -38,7 +38,11 @@ function readMuted() {
 }
 
 /** Sound on or off: remembered for the visitor. */
-export const music = { muted: typeof window === 'undefined' ? false : readMuted() };
+export const music = {
+  muted: typeof window === 'undefined' ? false : readMuted(),
+  /** How far the zone's piece has been taken down, 0 to 1, leaving the sounds that join it: the boss's ending. */
+  hush: 0,
+};
 
 export function toggleMuted() {
   music.muted = !music.muted;
@@ -92,7 +96,7 @@ export function startMusic() {
   tone.frequency.value = 20000;
   tone.connect(master);
   master.connect(context.destination);
-  // The core's own, for its muffled gate and lab, opening at the doors.
+  // The core's own, for its muffled gate, opening at its first door.
   coreTone = context.createBiquadFilter();
   coreTone.type = 'lowpass';
   coreTone.frequency.value = 20000;
@@ -144,13 +148,13 @@ export function updateMusic(dt: number) {
   // Ahead of time, so the next is ready before it's needed.
   if (tr.arrived && k + 1 < TRACKS.length) load(k + 1);
 
-  // The core keeps back through its gate and lab, muffled, as if through the walls, and opens as the lab's doors do.
+  // The core keeps back through its gate, muffled, as if through the walls, and opens as the ride goes through its first door (lib/doors.ts).
   const leg = course.legs[4];
-  const open = k === 4 && tr.placed ? smoothstep(LAB_DOOR - 140, LAB_DOOR - 10, ride.drive.s - leg.at) : 1;
+  const open = k === 4 && tr.placed ? smoothstep(128, 168, ride.drive.s - leg.at) : 1;
   coreTone.frequency.setTargetAtTime(420 * 48 ** open, now, 0.2);
 
   for (const [i, voice] of voices.entries()) {
-    const level = wanted[i] * TRACKS[i].level * (i === 4 ? 0.6 + 0.4 * open : 1);
+    const level = wanted[i] * TRACKS[i].level * (i === 4 ? 0.6 + 0.4 * open : 1) * (1 - music.hush);
     voice.gain.gain.setTargetAtTime(level, now, 0.2);
     if (wanted[i] > 0.001) {
       voice.quiet = 0;

@@ -34,10 +34,23 @@ components/three/road-join.tsx        # Where one city's road meets the next: th
 components/ride-button.tsx            # The DOM hit areas over the pill, the boost button and the map; gestures per zone
 components/rhythm-overlay.tsx, lib/rhythm.ts  # The hive's boost: circles 111 to 666 on the heart's beat, then the boost
 components/rhythm-looks/                # Its looks: flesh.ts the hive's, brand.ts kept for the boss (self-contained), ooze, bone and the old classic.ts up for comparing; `?rhythm=a|b|c|d|0`, `y` cycles them in dev
-components/memory-overlay.tsx, lib/memory.ts  # A memory lock: tiles in a cross that light in an order, then twist; `ENCRYPTION: SIGILS` or `CHROMA` says what to remember
+components/memory-overlay.tsx, lib/memory.ts  # A memory lock: tiles in a cross that light in an order, then twist; a cue before each round, then `ENCRYPTION: SIGILS` or `CHROMA`, says what to remember
 components/three/section-fx.tsx, section-fx-water.ts, lib/section-fx.ts  # The stairwell's and tunnel's effects: black water (a look-up in the frame so far), spray and splash, steam, sparks, drips; lib/section-audio.ts their sound (`sectionImpact` for what moves)
+art/core/stair_plan.py                # What differs lap by lap down the stairwell: its air, and one row a side
 lib/doors.ts, components/three/core-doors.tsx  # The core's doors, all in one table: a stop on its road, a memory lock to open it, a look; `?door=1..4` plays one, `?memory=a|b|c|d` compares rules
 lib/sections.ts, components/three/core-sections.tsx  # The core's stairwell and flooded tunnel (art/core/SECTIONS.md): spliced into its road, speeds in one table, each its own glb (public/models/sections, art/core/publish_sections.py) loaded ahead and dropped after, the bulkhead and moving pieces
+lib/ring.ts, art/boss/check-ring.mjs  # The boss's road (public/models/boss/road.json, art/boss/road.py): the graph and (arc, s), lay(), the run spliced on after the plaza and the ring always laid 400 m ahead, ramps chosen, restarts re-laid; the check runs it against road.py
+lib/boss.ts                           # The boss's state and phases, in one table (run, armoury, one, two, collapse, three, ending): groups, view, place, restart; definePhase for what each does, the alarm, the camera's view
+lib/boss-audio.ts                     # The boss's sounds (public/audio/boss): bossSound(name)
+components/three/boss-scene.tsx       # Its glbs (public/models/boss/run.glb, arena.glb) in the core's frame, readied a few ms a frame, shown by phase, dropped; art/boss/SITE.md
+components/three/boss-run.tsx, boss-fight.tsx, boss-three.tsx, boss-ending.tsx  # What each part of the fight does and draws, inside boss-scene's group
+components/three/run-dress.tsx        # The alarm spiral's steam, sparks, failing lamps, air and borrowed moving pieces (art/boss/run_plan.py), apart from its gates and traps
+lib/boss-fight.ts, components/three/boss-fight.tsx, boss-foes.ts, boss-bolts.ts, components/boss-hud.ts  # Stages one and two: lib/boss-fight.ts has him on the graph, the chase, forks, fire, taser and hull, its numbers in STAGES and HULL; boss-foes.ts the shrine (merged by material, panels waiting to fly) and the copy; boss-bolts.ts lightning and glows; the HUD on a canvas of its own
+lib/boss-metal.ts, components/boss-metal.ts  # Stage two's game: chrome's liquid metal, the taser's arc, the tutorial, the shield (clean on a canvas of its own, coarser with each of the three shots)
+lib/boss-three.ts, components/three/boss-three.tsx, spider-rig.ts, spider-eyes.ts, boss-collapse.ts, boss-fx.ts  # Stage three: the collapse, the spider (each leg its own IK and foot, limp from what's left), circles pinned to his legs, the eyes on a native-resolution canvas of their own with depth proxies, the ram; flipbooks
+components/boss-credits.tsx, lib/boss-ending.ts  # The ending's visor: the credits as personnel files over boss-ending.tsx's view, the hold, the press back through the wash; names from the LICENSES.md files
+components/three/boss-hands.tsx, lib/boss-hands.ts, boss-flip.ts  # The held weapons in camera space (`bossHands.pose`, world-space flame and arc points); boss-flip.ts the flipbook pool for sparks, steam and dust
+lib/boss-cue.ts, components/boss-cue-overlay.tsx  # `bossCue('FIRE')`: a mechanic's one word, the first time, as the memory lock's band
 components/three/portal.tsx, lib/portal.ts  # The hive's holes: towers across its road (portal.glb), the fall through the dark with eyes, out of another
 lib/music.ts                          # The music: each zone's loop, crossfaded over the road, from the press that gets on the bike (public/audio)
 lib/journey.ts                        # Scroll progress, beats, shared per-frame state
@@ -67,7 +80,7 @@ The ride runs through zones (lib/course.ts ZONES): the green city, then the chro
 loaded and the ride's gone on a while), then the hive, the desert and the core, each placed at the end of the one before's
 RoadOut when the visitor picks it on the map. Each zone has its own bike (morphed into), cruising speed and boost
 feature, on the rocket button (the pill's play and pause): start / surge (hold on and keep the pointer on a moving point: lib/trace.ts, components/trace-overlay.tsx; four looks up for choosing in components/trace-looks, `?trace=a|b|c|d`, `t` cycles them in dev) / heartbeat (click the circles, 111 to
-666, on the beat) / slingshot (drag back, let go) / ghost (press: lib/ride.ts ride.ghost, a few seconds as data at far greater speed, then a recharge; sealed through the gate). `?at=chrome|hive|desert|core` starts at that zone's plaza, `&s=1300` that far along its road, riding (components/three/start-at.tsx; live too). Dev: `?feature=` puts a feature on everywhere; `j` jumps near the plaza ahead, `n`
+666, on the beat) / slingshot (drag back, let go) / ghost (press: lib/ride.ts ride.ghost, a few seconds as data at far greater speed, then a recharge; sealed through the gate). `?at=chrome|hive|desert|core` starts at that zone's plaza, `&s=1300` that far along its road, riding (components/three/start-at.tsx; live too). `?boss=run|armoury|one|two|collapse|three|ending` the same for the boss, loading only what that point needs (live too). Dev: `?feature=` puts a feature on everywhere; `j` jumps near the plaza ahead, `n`
 rides on from one. Every change between zones is one change, centred on the join (where the next city's road takes over):
 sky and light over TRANSITION_LEAD before it to TRANSITION_TAIL after, the bike's morph crossing it as the bike does.
 
@@ -78,3 +91,5 @@ The core's road stops at its shut doors (lib/doors.ts DOORS, the gate, the lab's
 
 Three times on the hive's road (lib/portal.ts PORTALS) a tower stands across it and the road ends in the black of its lancet opening: the
 bike rides in, falls for a few seconds through the dark past eyes (the camera on one layer: the world's not drawn at all), and comes out of a hole high in another tower down the road, landing on it. `?noportal` leaves them out.
+
+The boss (art/boss/SITE.md): riding on from the core's plaza sets off the alarm; the run's spliced into the core's road, and past it the ring, always laid on ahead, so `ride.drive.s` is still the one odometer and the ride never arrives. The fight's own truth is a place on the ring's graph, (arc, s). Phases are lib/boss.ts's table; what each does goes in its own file with `definePhase`. A restart re-lays the line under the bike: `ride.drive.s` is never rewound.
