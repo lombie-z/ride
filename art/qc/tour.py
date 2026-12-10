@@ -13,6 +13,7 @@ ap.add_argument('--phone', action='store_true')
 ap.add_argument('--port', type=int, default=3010)
 ap.add_argument('--max', type=float, default=0)
 ap.add_argument('--s', type=float, default=-1)
+ap.add_argument('--tag', default='', help='a prefix for the output folder, to keep an earlier pass (e.g. fin gives fin-tour-chrome-desktop)')
 A = ap.parse_args()
 PHONE = A.phone
 W, H = (390, 844) if PHONE else (1280, 720)
@@ -29,7 +30,7 @@ SCENES = {  # start query, s, max seconds, jump-after (press j if not arrived by
     'probe': dict(q='?at=chrome', s=-1, max=1),
 }
 SC = SCENES[A.scene]
-NAME = f"tour-{A.scene}-{'phone' if PHONE else 'desktop'}"
+NAME = f"{A.tag + '-' if A.tag else ''}tour-{A.scene}-{'phone' if PHONE else 'desktop'}"
 OUT = os.path.join(HERE, '..', '..', '..', 'ride-qc-out', NAME)
 os.makedirs(os.path.join(OUT, 'shots'), exist_ok=True)
 MAX = A.max or SC['max']
