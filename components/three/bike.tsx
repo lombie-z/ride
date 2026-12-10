@@ -326,7 +326,7 @@ function ZoneBike({ k, env, buttonMaterials }: { k: number; env: Texture; button
       const m = (o as Mesh).material as (Material & Record<string, unknown>) | undefined;
       for (const v of Object.values(m ?? {})) if ((v as Texture)?.isTexture) textures.add(v as Texture);
     });
-    precompile(gl, scene, camera, world)
+    precompile(gl, scene, camera, world, true)
       .catch(() => {})
       .then(() => {
         if (!live) return;
