@@ -100,6 +100,8 @@ export function BossFight() {
     };
     const down = (e: PointerEvent) => {
       // (Only the main button holds: a right click's release goes to its menu, and would never be heard.)
+      // (A first finger down means none was: whatever was being tracked has gone without saying.)
+      if (e.pointerType === 'touch' && e.isPrimary) finger = null;
       if (!fight.stage || !mine(e) || (e.pointerType === 'mouse' && e.button !== 0)) return;
       if (e.pointerType === 'touch') finger = e.pointerId;
       fightPointer(e.clientX, e.clientY, e.pointerType, true);

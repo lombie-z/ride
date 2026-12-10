@@ -1387,6 +1387,8 @@ function update(dt: number, u: number) {
       }
       break;
     case 'metal':
+      // (The round's state lost under it, a hot reload of its file: it starts again.)
+      if (!metal.on && !metal.teach) startMetal(Math.max(0, foePlan.rounds - 1));
       apartFor = isNear() ? 0 : apartFor + dt;
       if (apartFor > APART_MAX) dashBack();
       if (metalSettled()) {

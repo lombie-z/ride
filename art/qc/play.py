@@ -16,6 +16,7 @@ ap.add_argument('--h', type=int, default=720)
 ap.add_argument('--max', type=float, default=1500)
 ap.add_argument('--leave', default='')
 ap.add_argument('--sloppy', action='store_true')
+ap.add_argument('--webkit', action='store_true', help="Safari's engine (mouse only: no CDP, so no touch or throttle)")
 ap.add_argument('--video', action='store_true', help='record the whole run to OUT/video.webm')
 ap.add_argument('--out', default='', help='where shots and logs go (default art/qc/out/NAME)')
 ap.add_argument('--throttle', type=float, default=0, help='CPU slowdown factor, e.g. 4 for a mid phone')
@@ -402,7 +403,7 @@ class Run:
         return st
 
 with sync_playwright() as p:
-    ctx = open_context(p, W, H, touch=A.touch, video_dir=OUT if A.video else None, dpr=A.dpr or None)
+    ctx = open_context(p, W, H, touch=A.touch, video_dir=OUT if A.video else None, dpr=A.dpr or None, engine='webkit' if A.webkit else 'chrome')
     page = ctx.pages[0]
     errors = []; warns = {}
     page.on('pageerror', lambda e: (errors.append('PAGEERROR ' + str(e)[:600]), print('PAGEERROR', str(e)[:600], flush=True)))

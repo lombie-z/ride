@@ -6,15 +6,19 @@ ARGS = ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--mute-a
 HIDE_DEV_BADGE = "document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = 'nextjs-portal { display: none !important; }'; document.head.append(s); })"
 
 
-def open_context(p, w, h, touch=False, video_dir=None, dpr=None, args=()):
+def open_context(p, w, h, touch=False, video_dir=None, dpr=None, args=(), engine='chrome'):
     """A context with one page in it (`ctx.pages[0]`). Close it with close_context."""
     folder = tempfile.mkdtemp(prefix='ride-qc-')
     more = {}
     if video_dir: more.update(record_video_dir=video_dir, record_video_size={'width': w, 'height': h})
     if dpr or touch: more['device_scale_factor'] = dpr or 2
     # (The window's taller than the viewport, or a video's bottom strip is the window's grey.)
-    ctx = p.chromium.launch_persistent_context(folder, channel='chrome', headless=True, args=ARGS + [f'--window-size={max(w, 500)},{h + 120}'] + list(args),
-                                               viewport={'width': w, 'height': h}, has_touch=touch, is_mobile=touch, **more)
+    if engine == 'webkit':
+        # (Safari's engine, as Playwright builds it: no `is_mobile` on the desktop build.)
+        ctx = p.webkit.launch_persistent_context(folder, headless=True, viewport={'width': w, 'height': h}, has_touch=touch, **more)
+    else:
+        ctx = p.chromium.launch_persistent_context(folder, channel='chrome', headless=True, args=ARGS + [f'--window-size={max(w, 500)},{h + 120}'] + list(args),
+                                                   viewport={'width': w, 'height': h}, has_touch=touch, is_mobile=touch, **more)
     ctx.add_init_script(HIDE_DEV_BADGE)
     ctx.qc_folder = folder
     return ctx
