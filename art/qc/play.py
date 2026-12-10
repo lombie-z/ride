@@ -68,7 +68,9 @@ STATE = """() => { const r = window.__ride; if (!r) return null; const b = r.bos
     feat: r.ride.featureOverride, boostFn: !!r.ride.boostPress, boostS: r.ride.boostScreen, mapOn: r.ride.mapOn, ghost: r.ride.ghost.state,
     me: b.me && {arc:b.me.arc, level:b.me.level, th:b.me.theta, s:b.me.s}, foeArc: b.foe.arc, foeS: b.foe.s, foeV: b.foe.speed, stop: b.stop, cruiseO: b.cruise,
     throughWreck, foeWreck, ready: r.bossScene.ready,
-    run: Rn && {state: Rn.run.state, hands: {held: Rn.bossHands.held, ready: Rn.bossHands.ready, pose: Rn.bossHands.pose, rR: Rn.bossHands.raisedR, rL: Rn.bossHands.raisedL}, off: Rn.bossHands.offered.shown},
+    run: Rn && {state: Rn.run.state, hands: {held: Rn.bossHands.held, ready: Rn.bossHands.ready, pose: Rn.bossHands.pose, rR: Rn.bossHands.raisedR, rL: Rn.bossHands.raisedL}, off: Rn.bossHands.offered.shown,
+      gates: Rn.run.gates.map(g => ({i: g.i, s: g.s, state: g.state, tt: g.tt, depth: g.depth, contact: g.contact, at: g.at, drop: g.drop, tClip: g.tClip, late: g.late, press: g.press, early: g.early})), taught: Rn.run.taught, hint: Rn.run.hint, flash: Rn.run.flash,
+      bench: (() => { const b = Rn.current.pieces && Rn.current.pieces.bench; return b ? {x: b.position.x, off: Rn.current.pieces.benchZ - b.position.z, prog: Rn.run.bench} : null; })()},
     f: F && F.summary(), inner: ff && { stage: ff.stage, flame: ff.flame, bolt: ff.bolt, foeBolt: ff.foeBolt, charge: ff.charge, cover: ff.cover, covering: ff.covering, say: ff.say, sayT: ff.sayT, copy: ff.copy, mr: ff.modelsReady },
     metal: F && F.metal && (() => { const m = F.metal, un = Math.sqrt(innerWidth * innerHeight) / 133; return { teach:m.teach, on:m.on, done:m.done, round:m.round, heat:m.heat, over:m.over, arcing:m.arcing, slow:m.slow, amount:m.shield.amount, hits:m.shield.hits, taken:m.shield.taken, fine:m.shield.fine, at:m.at, sy:(m.at.top+m.at.bottom)/2/innerHeight, sx:m.at.x/innerWidth, view:{look:b.view.look,pitch:b.view.pitch,fov:b.view.fov}, slope:(b.me&&window.__fight.arcAt(b.me.arc,b.me.s).slope)||0, beads:m.beads.map(q=>({x:q.x*un,y:q.y*un})) }; })(),
     fork: ff && ff.fork && { pick:ff.fork.pick, taken:ff.fork.taken, dist:ff.fork.dist, branches:ff.fork.branches.map(x=>({ramp:x.ramp,toHim:x.toHim,word:x.word})) },
@@ -84,7 +86,7 @@ class Run:
     def __init__(s, page, errors):
         s.page, s.errors = page, errors
         s.t0 = time.time(); s.last = {}; s.shots = set(); s.clicked = set(); s.lastPeriodic = 0
-        s.lost = set(); s.boosts = 0; s.nextRam = 0; s.dragNext = False; s.pressedRun = set(); s.anom = {}
+        s.lost = set(); s.boosts = 0; s.nextRam = 0; s.dragNext = False; s.pressedRun = set(); s.anom = {}; s.gplan = {}; s.gseen = {}; s.gpress = {}; s.shots_g = set(); s.pending = []
         s.beats = []; s.pressAt = 0; s.st = None; s.phaseAt = {}; s.mx, s.my = W/2, H*.4; s.down = False
 
     def log(s, m):
@@ -166,6 +168,16 @@ class Run:
         if st['me'] and st['me']['arc'].startswith(('wall','gantry')): s.anomaly('rider-on-boss-arc', st['me']['arc'])
         if st['throughWreck']: s.anomaly('through-wreck', f"{ph} me {st['me']} ")
         if st['foeWreck']: s.anomaly('foe-through-wreck', f"{ph} foe {st['foeArc']} {st['foeS']:.0f}")
+        # the gates all had their say by the armoury, and the bench is out of the lane before the bike's at it
+        r = st['run']
+        if ph in ('armoury', 'one') and r and 'gates-checked' not in s.shots:
+            s.shots.add('gates-checked')
+            bad = [g['i'] for g in r['gates'] if g['state'] != 'done' or not g['contact']]
+            if len(r['gates']) != 5 or bad: s.anomaly('gates-unresolved', f"{len(r['gates'])} gates, not done: {bad}")
+            s.log('gates: ' + ' '.join(f"{g['i']}:{g['contact']}" for g in r['gates']) + f" taught {r['taught']}")
+        if ph in ('armoury', 'one') and r and r.get('bench') and st['speed'] > 3 and r['state'] in ('raised', 'go', 'blown'):
+            bx = 8639.545 + (st['u'] - 12076.02)
+            if abs(bx - r['bench']['x']) < 4.7 and abs(r['bench']['off']) < 2.8: s.anomaly('rode-through-bench', f"x {bx:.1f} bench {r['bench']['x']:.1f} off {r['bench']['off']:.1f} state {r['state']}")
         # weapons
         if ph in ('one', 'two', 'collapse', 'three') and st['run'] and not st['run']['hands']['held']: s.anomaly('weapons-not-held-' + ph)
         # (The stage turns to 'off' a frame before the hands hear of it: not that frame.)
@@ -267,6 +279,54 @@ class Run:
         else:
             s.move(W / 2, H * .4)
 
+    def gate_free(s, st, r, secs):
+        """No gate within `secs` of the bike, so a screenshot (it takes a third of a second) won't cost a press."""
+        for g in r['gates']:
+            if g['state'] in ('done', 'clipped'): continue
+            ttc = (g['s'] - 2.5 - st['u']) / max(st['speed'], 10)
+            if g['state'] == 'wait' and ttc < secs + g['tClip'] + g['late']: return False
+            if g['state'] == 'closing' and not g['contact']: return False
+        return True
+
+    def play_gates(s, st, r):
+        """Presses the boost in each gate's window at --skill's rate (a tap anywhere, the pod or Space, by turns); checks what the gates did against what the bike saw."""
+        for g in r['gates']:
+            i = g['i']
+            # (Decided once the door's started: a reaction, then the press.)
+            if g['state'] == 'closing' and not g['contact'] and i not in s.gplan:
+                s.gplan[i] = {'press': random.random() <= A.skill, 'rt': random.uniform(.12, .3), 'how': ['key', 'anywhere', 'pod'][i % 3]}
+                s.log(f"gate {i} closing: plan {s.gplan[i]} tClip {g['tClip']:.2f} v {st['speed']:.0f} hint {st['run'] and st['run']['hint']:.2f}")
+            pl = s.gplan.get(i)
+            if pl and pl['press'] and i not in s.gpress and g['state'] == 'closing' and not g['contact'] and g['tt'] >= pl['rt']:
+                s.gpress[i] = g['tt']
+                b = st['boostS']
+                how = pl['how']
+                if A.touch:
+                    if how == 'anywhere' or not b['shown']: s.click(W * .5, H * .3)
+                    else: s.click(b['x'], b['y'])
+                elif how == 'key' or (how == 'pod' and not b['shown']): s.page.keyboard.press(' ')
+                elif how == 'anywhere': s.click(W * .4, H * .3)
+                else: s.click(b['x'], b['y'])
+                s.log(f"gate {i} press ({how}) at tt {g['tt']:.2f} u-rel {st['u'] - g['s']:.1f} v {st['speed']:.0f}")
+            # What happened: the bike's own view of it (the last tick's drawn depth, the road crossing the door), not the game's verdict.
+            last = s.gseen.get(i)
+            rel = st['u'] - g['s']
+            if last and last['rel'] < 0 <= rel and g['state'] != 'wait':
+                if last['depth'] >= 6.2 and g['contact'] != 'clip': s.anomaly('rode-through-shut-gate-unclipped', f"gate {i} depth {last['depth']:.1f} contact {g['contact']}")
+            if g['contact'] == 'clip' and g['at'] < 5.5: s.anomaly('clipped-while-clear', f"gate {i} at {g['at']:.2f}")
+            if g['contact'] and i not in s.shots_g:
+                s.shots_g.add(i)
+                pressed = i in s.gpress
+                good = pressed and s.gpress[i] <= g['tClip'] - .12
+                if good and g['contact'] == 'clip': s.anomaly('pressed-in-window-yet-clipped', f"gate {i} press tt {s.gpress[i]:.2f} tClip {g['tClip']:.2f}")
+                if not pressed and g['contact'] == 'clean': s.anomaly('cruise-made-it-through', f"gate {i} depth at contact {g['at']:.2f}")
+                s.log(f"gate {i} {g['contact']} (pressed {s.gpress.get(i)}, tt at contact {g['tt']:.2f}, depth {g['at']:.2f}, speed now {st['speed']:.0f})")
+                s.pending.append((f"gate{i}-{g['contact']}", 0))
+            s.gseen[i] = {'rel': rel, 'depth': g['depth']}
+        if s.pending and s.gate_free(st, r, 2.5):
+            name, _ = s.pending.pop(0)
+            s.beat(name)
+
     def run_in(s, st):
         u = st['u']; m = None
         r = st['run']
@@ -276,19 +336,8 @@ class Run:
             if st['alarm'] > 1.1: s.beat('alarm')
             if st['air']: s.beat('kerb-leap')
             du = u - marks['s_helix0']
-            if du > 120: s.beat('spiral')
-            if du > 200 and 'b1' not in s.pressedRun:
-                s.pressedRun.add('b1'); s.space_or_tap(st, st['boostS']['x'], st['boostS']['y']); s.log(f"boost Space at u {u:.0f} v {st['speed']:.0f}"); time.sleep(.05); s.beat('spiral-boost')
-            if du > 520 and 'b2' not in s.pressedRun:
-                s.pressedRun.add('b2')
-                b = st['boostS']
-                if b['shown']:
-                    s.click(b['x'], b['y']); s.log(f"boost click at u {u:.0f}")
-                else:
-                    s.anomaly('no-boost-pod-on-run'); s.page.keyboard.press(' ')
-                time.sleep(.05); s.beat('spiral-boost2')
-            if du > 700 and 'g' not in s.pressedRun:
-                s.pressedRun.add('g'); s.beat('spiral-gate')
+            s.play_gates(st, r)
+            if du > 30 and s.gate_free(st, r, 3.0): s.beat('spiral')
         elif r['state'] == 'offer':
             if st['t'] and 'offer' not in s.shots: time.sleep(.65); s.beat('armoury-offer')
             if 'take' not in s.pressedRun and r['off']:

@@ -22,6 +22,7 @@ import {
   Vector3,
   type WebGLRenderer,
 } from 'three';
+import { drawGhostPointer, drawGhostPress, fingerPoints, GHOST_CLICK, ghostTurn } from '@/components/ghost-pointer';
 import { type BossView, boss, bossGroup, bossScene, definePhase, PHASE_TABLE, showGroup } from '@/lib/boss';
 import { bossSound, preloadBossSound } from '@/lib/boss-audio';
 import { bossCue } from '@/lib/boss-cue';
@@ -40,8 +41,33 @@ import { RunDress } from './run-dress';
 // the boost that sparks and barely works (ride.boostPress: no ghost, a lurch of 10 m and a lockout); the armoury's halt, the weapons let down on hoists to be taken, the shutter, and the exit
 // shutter blown off as the ride bursts through. Registered with definePhase and drawn from here, in the core's frame: boss-scene's group. The hands are components/three/boss-hands.tsx.
 
-/** The boost that fails. */
-const MISFIRE = { metres: 10, seconds: 0.16, lockout: 1.5, kickFov: 7 };
+/** The boost that fails: its lurch. The lockout's longer than a gate's press window (so mashing doesn't help) and shorter than the tightest gap between two gates less that window. */
+const MISFIRE = { metres: 10, seconds: 0.16, lockout: 0.8, kickFov: 7 };
+
+/**
+ * The gates (art/boss/road.py's GATE_PLAN says where they stand and which side the gap's on; this is what each does). A door comes down in the gap, on a clock, from the moment the bike is
+ * `tClip + late` s from it at the speed it's doing: at cruise it's `late` s (about `late` x 38 m) too slow to be through by the time it's shut enough to hit, and the boost's lurch gives back
+ * 10 m (0.26 s). So the press is good from the door's start to about 0.08 s before `tClip` (the lurch has to be half done by then), and a miss is a clip. By the gate's order down the spiral.
+ * `drop`: seconds from the door's start to its landing. `late`: seconds short at cruise. (Longer drop, more time to press; more late, a closer thing.)
+ */
+const GATE_BEATS: { drop: number; late: number }[] = [
+  { drop: 1.05, late: 0.2 }, // the first, slowed to teach it
+  { drop: 0.82, late: 0.16 },
+  { drop: 0.64, late: 0.17 }, // the snap, 58 m on from the one before
+  { drop: 0.92, late: 0.12 }, // slow, and looks makeable
+  { drop: 0.68, late: 0.19 }, // the last, quick
+];
+/** Depth of the door's foot (m below where it hangs; the deck's 8) at which it hits a rider: the bike and rider stand about 2 m, so 2.4 m clear. */
+const CLEAR_DEPTH = 5.6;
+/** The bike's nose, ahead of the eye (m): the door's checked there. */
+const REACH = 2.5;
+/** A clip: speed kept, how far the door kicks back up, how quick (s), the red flash. */
+const CLIP = { keep: 0.35, floor: 10, rebound: 3.6, up: 0.12, lockout: 0.6, shake: 0.5 };
+/** The first gate's teaching: the speed the ride slows to down to it (m/s), and how long before the door starts the ghost presses (s). */
+const TEACH = { speed: 28, lead: 0.74, pixel: 2 };
+
+/** The work table that stands in the armoury's lane: once the weapons are taken it's dragged off to the side (s after the grab; seconds it takes; how far, m), clear before the bike's off. */
+const BENCH = { start: 0.12, seconds: 1.0, shift: 7.5 };
 /** How hard it stops for the armoury (m/s²), rather than the doors' long last creep. */
 const HALT = 13;
 const SPIRAL_VIEW: BossView = { look: 15, fov: 84, pitch: 6.5 };
@@ -73,6 +99,58 @@ const SOUNDS = [
 
 type State = 'ride' | 'brake' | 'offer' | 'taking' | 'raised' | 'go' | 'blown';
 
+/**
+ * One gate's door. `wait`: hanging, the bike not yet near. `closing`: coming down (`tt` s since it started), `contact` set once the bike's at it: 'clean' if it's under, 'clip' if not.
+ * `clipped`: it hit, the door's kicked back up to let it grind through, then falls behind it. `done`: shut.
+ */
+type Gate = {
+  i: number;
+  s: number;
+  drop: number;
+  late: number;
+  /** Seconds from the door's start that it's low enough to hit (cruise or not). */
+  tClip: number;
+  state: 'wait' | 'closing' | 'clipped' | 'done';
+  tt: number;
+  /** How far down the door's foot is now (m), as drawn. */
+  depth: number;
+  contact: '' | 'clean' | 'clip';
+  /** The door's depth when the bike reached it, and `tt` then. */
+  at: number;
+  atT: number;
+  /** `tt` when a press was made in its window, -1 if none; a press made before the door started. */
+  press: number;
+  early: boolean;
+  ct: number;
+  rise: number;
+  fallT: number;
+  /** `tt` and `ct` the last frame, for the moments passed. */
+  was: number;
+};
+
+const newGate = (i: number, s: number): Gate => {
+  const b = GATE_BEATS[Math.min(i, GATE_BEATS.length - 1)];
+  return {
+    i,
+    s,
+    drop: b.drop,
+    late: b.late,
+    tClip: b.drop * Math.sqrt(CLEAR_DEPTH / 8),
+    state: 'wait',
+    tt: 0,
+    depth: 0,
+    contact: '',
+    at: 0,
+    atT: 0,
+    press: -1,
+    early: false,
+    ct: 0,
+    rise: 0,
+    fallT: 0,
+    was: 0,
+  };
+};
+
 const run = {
   state: 'ride' as State,
   t: 0,
@@ -88,13 +166,38 @@ const run = {
   /** Things to do on the next frame in the component, where the flipbooks are. */
   fx: [] as ((clock: number) => void)[],
   skid: 0,
+  /** The gates, in order down the spiral (made as the glb's pieces are found). */
+  gates: [] as Gate[],
+  /** A press has been made in a gate's window: the ghost's done teaching. */
+  taught: false,
+  /** The ghost pointer's showing: seconds into it, -1 when it's not. */
+  hint: -1,
+  /** The red flash of a clip, 1 to 0. */
+  flash: 0,
+  /** How far the bench is dragged aside, 0 to 1, -1 before it starts. */
+  bench: -1,
 };
 
 const pick = (name: string, n: number) => `${name}-${(run.soundIndex++ % n) + 1}`;
 
 function resetRun() {
-  Object.assign(run, { state: 'ride', t: 0, jumpLeft: 0, lockout: 0, idle: 2, blown: -1, shake: 0, shutter: -1, skid: 0 });
+  Object.assign(run, {
+    state: 'ride',
+    t: 0,
+    jumpLeft: 0,
+    lockout: 0,
+    idle: 2,
+    blown: -1,
+    shake: 0,
+    shutter: -1,
+    skid: 0,
+    taught: false,
+    hint: -1,
+    flash: 0,
+    bench: -1,
+  });
   run.fx.length = 0;
+  restGates();
   Object.assign(bossHands, { held: false, pose: 'bars' });
   Object.assign(bossHands.take, { drop: 0, t: -1 });
 }
@@ -120,7 +223,19 @@ function runPoint(u: number, out: Vector3) {
 // --- The moving pieces -----------------------------------------------------------------------------------------------------------------------------------------------------
 
 type Mover = { mesh: InstancedMesh; index: number; rest: Matrix4 };
-type Piece = { event: RunEvent; last: number; long: Mover[]; short: Mover[]; floor: Mover[]; plate: Mover[]; at: Vector3 };
+type Piece = {
+  event: RunEvent;
+  last: number;
+  long: Mover[];
+  short: Mover[];
+  floor: Mover[];
+  plate: Mover[];
+  at: Vector3;
+  /** A gate's state, and the door that closes its gap (a third leaf, the short one's geometry shifted across; `doorRest` is where it hangs). */
+  gate: Gate | null;
+  door: Mesh | null;
+  doorRest: Matrix4;
+};
 type Pieces = {
   group: Object3D;
   list: Piece[];
@@ -132,9 +247,14 @@ type Pieces = {
   exit: Object3D | null;
   shutterY: number;
   exitAt: Vector3;
+  /** The work table in the lane, and where it stood. */
+  bench: Object3D | null;
+  benchZ: number;
 };
 
 const LONG_TRAVEL = 8;
+/** The gap's width: the short leaf's shape, moved over by this, closes it (art/boss/assets/alarm_gate_slam.py: its y 0.1 to 5.1). */
+const DOOR_SHIFT = 4.9;
 const LEAF = { longRake: (2 * Math.PI) / 180, shortRake: (-2.2 * Math.PI) / 180 };
 const TRAP_LIFT = (24 * Math.PI) / 180;
 
@@ -200,6 +320,9 @@ function gatherPieces(): Pieces | null {
     floor: [],
     plate: [],
     at: runPoint(event.s, new Vector3()),
+    gate: null,
+    door: null,
+    doorRest: new Matrix4(),
   }));
   moving.traverse((o) => {
     const mesh = o as InstancedMesh;
@@ -230,7 +353,25 @@ function gatherPieces(): Pieces | null {
     // (They move 8 m: the camera's not to leave out what's come down into view.)
     if (mesh.boundingSphere) mesh.boundingSphere.radius += 10;
   });
+  // The doors: where the gap is, a leaf's width of the short one's shape, shifted across by the gap's 5 m (the glb's y is three's -z).
+  run.gates = [];
+  for (const p of list) {
+    const src = p.short[0];
+    if (p.event.kind !== 'gate') continue;
+    p.gate = newGate(run.gates.length, p.event.s);
+    run.gates.push(p.gate);
+    if (!src) continue;
+    const door = new Mesh(src.mesh.geometry, src.mesh.material);
+    door.name = 'RunGateDoor';
+    door.matrixAutoUpdate = false;
+    door.frustumCulled = false;
+    p.doorRest.multiplyMatrices(src.mesh.matrix, src.rest).multiply(each.makeTranslation(0, 0, DOOR_SHIFT));
+    door.matrix.copy(p.doorRest);
+    src.mesh.parent?.add(door);
+    p.door = door;
+  }
   const kerb = bossGroup('Run')?.getObjectByName('City5alarm_kerb_platei') ?? null;
+  const bench = armoury.getObjectByName('City5armoury_benchi') ?? null;
   const shutter = armoury.getObjectByName('City5armoury_shutteri') ?? null;
   const exit = armoury.getObjectByName('City5armoury_exit_shutteri') ?? null;
   return {
@@ -243,6 +384,8 @@ function gatherPieces(): Pieces | null {
     exit,
     shutterY: shutter?.position.y ?? 0,
     exitAt: exit ? exit.position.clone() : new Vector3(),
+    bench,
+    benchZ: bench?.position.z ?? 0,
   };
 }
 
@@ -354,48 +497,49 @@ function trapKick(p: Piece, fx: Fx, clock: number) {
   fx.steam.spawn(clock, place.x, place.y, place.z, 0, 1, 0.1, 7, 4, 0.28, 0, 0.15);
 }
 
-function scrubPieces(pieces: Pieces, u: number, fx: Fx | null, clock: number) {
+function scrubPieces(pieces: Pieces, u: number) {
   for (const p of pieces.list) {
-    const [w0, w1] = p.event.window;
-    const t = Math.min(1, Math.max(0, (u - w0) / (w1 - w0)));
-    if (t === p.last) continue;
-    const was = p.last;
-    p.last = t;
-    if (p.event.kind === 'gate') {
-      const [dl, rl] = fall(t, 0.12, 0.78, 0.38);
-      const [ds, rs] = fall(t, 0.18, 0.84, 0.3);
+    const g = p.gate;
+    if (g) {
+      // (Posed from the gate's own clock, not the road: only when something's changed.)
+      const key = g.state === 'done' ? 1e6 + g.depth : g.tt * 1000 + g.depth;
+      if (key === p.last) continue;
+      p.last = key;
+      const x = (g.tt * 0.78) / g.drop;
+      const [dl, rl] = fall(x, 0.12, 0.78, 0.38);
+      const [ds, rs] = fall(x, 0.18, 0.84, 0.3);
       d0.makeRotationX(LEAF.longRake * rl).setPosition(0, -dl, 0);
       for (const m of p.long) setMover(m, d0);
       // (One that sticks part way: `jam`.)
       d0.makeRotationX(LEAF.shortRake * rs).setPosition(0, -ds * (p.event.jam ?? 1), 0);
       for (const m of p.short) setMover(m, d0);
-      d0.makeTranslation(0, 0.5 * Math.min(1, Math.max(0, (t - 0.4) / 0.3)), 0);
+      d0.makeTranslation(0, 0.5 * Math.min(1, Math.max(0, (x - 0.4) / 0.3)), 0);
       for (const m of p.floor) setMover(m, d0);
-      // (Not one it's started past: `?boss=armoury`.)
-      if (was >= 0) {
-        if (was < 0.12 && t >= 0.12) {
-          bossSound(pick('hydraulic-hiss', 2), { level: 0.55 });
-          if (fx) gateVent(p, fx, clock);
-        }
-        if (was < 0.78 && t >= 0.78) {
-          bossSound(pick('gate-slam', 3), { level: 1 });
-          if (fx) gateSlam(p, fx, clock);
-          run.shake = Math.max(run.shake, 0.18);
-        }
+      if (p.door) {
+        d0.makeTranslation(0, -g.depth, 0);
+        p.door.matrix.multiplyMatrices(p.doorRest, d0);
       }
-    } else {
-      d0.makeRotationZ(TRAP_LIFT * trapLift(t));
-      for (const m of p.plate) setMover(m, d0);
-      if (was >= 0 && was < 0.08 && t >= 0.08) {
-        bossSound(pick('floor-trap', 2), { level: 0.9 });
-        if (fx) trapKick(p, fx, clock);
-      }
+      continue;
+    }
+    const [w0, w1] = p.event.window;
+    const t = Math.min(1, Math.max(0, (u - w0) / (w1 - w0)));
+    if (t === p.last) continue;
+    const was = p.last;
+    p.last = t;
+    d0.makeRotationZ(TRAP_LIFT * trapLift(t));
+    for (const m of p.plate) setMover(m, d0);
+    if (was >= 0 && was < 0.08 && t >= 0.08) {
+      bossSound(pick('floor-trap', 2), { level: 0.9 });
+      const fx = current.fx;
+      if (fx) run.fx.push((clock) => trapKick(p, fx, clock));
     }
   }
 }
 
 function restPieces(pieces: Pieces) {
   for (const p of pieces.list) p.last = -1;
+  restGates();
+  if (pieces.bench) pieces.bench.position.z = pieces.benchZ;
   if (pieces.shutter) pieces.shutter.position.y = pieces.shutterY;
   if (pieces.exit) {
     pieces.exit.visible = true;
@@ -404,9 +548,166 @@ function restPieces(pieces: Pieces) {
   }
 }
 
+// --- The gates ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+function restGates() {
+  run.gates = run.gates.map((g) => newGate(g.i, g.s));
+  const pieces = current.pieces;
+  if (!pieces) return;
+  let i = 0;
+  for (const p of pieces.list) if (p.gate) p.gate = run.gates[i++];
+}
+
+/** The door's foot corner (its own frame), in the core's frame, now. */
+function onDoor(p: Piece, x: number, y: number, z: number, out: Vector3) {
+  return out.set(x, y, z).applyMatrix4(p.door?.matrix ?? p.doorRest);
+}
+
+/** Sparks off the door's foot, along its width: `n` bursts at about `size` m. */
+function doorSparks(p: Piece, fx: Fx, clock: number, size: number, n = 3, lift = 0) {
+  for (let k = 0; k < n; k++) {
+    onDoor(p, -0.9, 0.05, -2.2 + (k * 4.4) / Math.max(1, n - 1), place);
+    fx.sparks.spawn(clock, place.x, place.y + lift, place.z, 0, 1, 0, size, size, 1, 0, k * 0.025);
+  }
+}
+
+/** The bike's under the door in time: a rush of sparks off the foot as it goes by, the slam to come right behind. */
+function cleanPass(p: Piece) {
+  run.shake = Math.max(run.shake, 0.3);
+  boss.view.fov += 5;
+  bossHands.sputter = 1;
+  bossSound('boost-sparks-2', { level: 0.8 });
+  bossSound('arc-crack', { level: 0.5 });
+  const fx = current.fx;
+  if (!fx) return;
+  run.fx.push((clock) => {
+    doorSparks(p, fx, clock, 7, 3, 0.15);
+    for (const ahead of [-2, 1.5]) {
+      runPoint(boss.u + ahead, place);
+      fx.sparks.spawn(clock, place.x, place.y + 0.2, place.z, 0, 1, 0, 5, 5, 1);
+    }
+  });
+}
+
+/** It hit: a hard jolt, sparks, most of the speed gone, the red flash. The door kicks back up to let it grind under (stepGates). */
+function clip(p: Piece) {
+  const d = ride.drive;
+  d.speed = Math.max(CLIP.floor, d.speed * CLIP.keep);
+  run.jumpLeft = 0;
+  run.lockout = Math.max(run.lockout, CLIP.lockout);
+  run.flash = 1;
+  run.shake = Math.max(run.shake, CLIP.shake);
+  boss.view.fov -= 6;
+  bossHands.sputter = 1;
+  bossSound('ram-impact-2', { level: 1 });
+  bossSound('gate-slam-1', { level: 0.7 });
+  bossSound('arc-crack', { level: 0.8 });
+  const fx = current.fx;
+  if (!fx) return;
+  run.fx.push((clock) => {
+    doorSparks(p, fx, clock, 11, 3);
+    runPoint(boss.u + 1.5, place);
+    fx.sparks.spawn(clock, place.x, place.y + 0.4, place.z, 0, 1, 0, 10, 10, 1);
+    fx.arcs.spawn(clock, place.x, place.y + 1.2, place.z, 0, 1, 0, 6, 8, 0.6, 0.2);
+    fx.dust.spawn(clock, place.x, place.y + 0.1, place.z, 0, 1, 0, 6, 8, 0.5);
+  });
+}
+
+/** Where each door is, each frame: the clock from when it starts, and what the bike does to it. */
+function stepGates(dt: number, u: number) {
+  const pieces = current.pieces;
+  const d = ride.drive;
+  if (!pieces) return;
+  for (const p of pieces.list) {
+    const g = p.gate;
+    if (!g) continue;
+    const near = g.s - REACH;
+    switch (g.state) {
+      case 'wait': {
+        // (A start link past it: shut, and quiet.)
+        if (u > g.s + 1) {
+          g.state = 'done';
+          g.tt = 99;
+          g.depth = LONG_TRAVEL;
+          g.contact = 'clean';
+          break;
+        }
+        const speed = Math.max(d.speed, 10);
+        if ((near - u) / speed > g.tClip + g.late) break;
+        g.state = 'closing';
+        g.tt = 0;
+        g.was = 0;
+        g.depth = 0;
+        bossSound(pick('hydraulic-hiss', 2), { level: 0.7 });
+        const fx = current.fx;
+        if (fx) run.fx.push((clock) => gateVent(p, fx, clock));
+        break;
+      }
+      case 'closing':
+      case 'clipped': {
+        g.was = g.tt;
+        g.tt += dt;
+        if (g.state === 'closing') {
+          g.depth = fall(g.tt, 0, g.drop, 0.25)[0];
+          if (!g.contact && u >= near) {
+            g.contact = g.depth >= CLEAR_DEPTH ? 'clip' : 'clean';
+            g.at = g.depth;
+            g.atT = g.tt;
+            if (g.contact === 'clip') {
+              g.state = 'clipped';
+              g.ct = 0;
+              g.rise = 0;
+              g.fallT = 0;
+              clip(p);
+            } else cleanPass(p);
+          }
+        } else {
+          // Kicked back up, held while the bike grinds under it, then down behind it, hard.
+          g.ct += dt;
+          if (g.fallT === 0) {
+            g.rise = Math.min(1, g.ct / CLIP.up);
+            g.depth = g.at - CLIP.rebound * (1 - (1 - g.rise) ** 2);
+            if (u > g.s + 3 || g.ct > 2) g.fallT = 1e-6;
+          } else {
+            g.fallT += dt;
+            const k = Math.min(1, g.fallT / 0.2);
+            const low = g.at - CLIP.rebound;
+            g.depth = low + (LONG_TRAVEL - low) * k * k;
+            if (k >= 1) {
+              g.state = 'done';
+              g.depth = LONG_TRAVEL;
+              slam(p, 1);
+            }
+          }
+        }
+        // The leaves land with a bang, and the door with them.
+        if (g.was < g.drop && g.tt >= g.drop) slam(p, g.state === 'closing' ? 1 : 0.5);
+        if (g.state === 'closing' && g.contact && g.tt >= g.drop + 0.4) {
+          g.state = 'done';
+          g.depth = LONG_TRAVEL;
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+}
+
+function slam(p: Piece, level: number) {
+  bossSound(pick('gate-slam', 3), { level });
+  run.shake = Math.max(run.shake, 0.18 + 0.12 * level);
+  const fx = current.fx;
+  if (!fx) return;
+  run.fx.push((clock) => {
+    gateSlam(p, fx, clock);
+    if (level >= 1) doorSparks(p, fx, clock, 8.5, 3);
+  });
+}
+
 // --- The boost ---------------------------------------------------------------------------------------------------------------------------------------------------------
 
-/** The rocket button or Space on the run: a spit of sparks and a lurch, then nothing for a moment. At the armoury's halt, it takes the weapons. */
+/** The rocket button, Space or a tap on the run: a spit of sparks and a lurch of 10 m, then nothing for a moment: enough to get under a gate that's closing. At the armoury's halt, it takes the weapons. */
 function pressBoost() {
   if (run.state === 'offer') {
     takeWeapons();
@@ -418,6 +719,12 @@ function pressBoost() {
     bossHands.sputter = Math.max(bossHands.sputter, 0.2);
     return;
   }
+  // (Which door's it for: the next one, if it's started closing; one pressed before it starts is wasted, its lockout and all.)
+  const gate = run.gates.find((g) => g.state === 'wait' || (g.state === 'closing' && !g.contact));
+  if (gate?.state === 'closing') {
+    gate.press = gate.tt;
+    run.taught = true;
+  } else if (gate) gate.early = true;
   const u = boss.u;
   const { s_helix0, s_helix1 } = ring.run.marks;
   const onSpiral = u > s_helix0 && u < s_helix1 - 15;
@@ -513,6 +820,10 @@ function stepHalt(dt: number, u: number) {
     case 'raised': {
       boss.stop = stop;
       bossHands.take.drop = Math.max(0, bossHands.take.drop - dt / 0.35);
+      if (run.t >= BENCH.start && run.bench < 0) {
+        run.bench = 0;
+        bossSound('ram-impact-2', { level: 0.4 });
+      }
       if (run.t >= SHUTTER.after && run.shutter < 0) {
         run.shutter = 0;
         bossSound('shutter-roll', { level: 0.9 });
@@ -653,7 +964,26 @@ function stepRun(dt: number, u: number) {
   const spiral = u > s_helix0 - 10 && u < s_helix1 - 25;
   if (spiral && !boss.look) boss.look = SPIRAL_VIEW;
   else if (!spiral && boss.look === SPIRAL_VIEW) boss.look = null;
+  stepGates(dt, u);
+  teachGate(dt, u);
   stepHalt(dt, u);
+}
+
+/** The first gate teaches it: slowed a little down to it, and the ghost of a pointer pressing the boost for it, till one press is made (and again at the next gates, if not). */
+function teachGate(dt: number, u: number) {
+  const first = run.gates[0];
+  const { s_helix0 } = ring.run.marks;
+  if (run.state === 'ride' && first && u > s_helix0 - 4 && u < first.s + 8) boss.cruise = TEACH.speed;
+  else if (boss.cruise === TEACH.speed) boss.cruise = null;
+  // The ghost: from just short of the door's start, till the bike's at it (or it's pressed).
+  const next = run.gates.find((g) => g.state === 'wait' || (g.state === 'closing' && !g.contact));
+  let want = false;
+  if (next && !run.taught && run.state === 'ride') {
+    const speed = Math.max(ride.drive.speed, 10);
+    const toStart = (next.s - REACH - u) / speed - (next.tClip + next.late);
+    want = toStart <= TEACH.lead && (next.state === 'closing' || toStart > -1);
+  }
+  run.hint = want ? (run.hint < 0 ? 0 : run.hint + dt) : -1;
 }
 
 // --- Drawn ---------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -732,6 +1062,66 @@ function makeTakeButtons() {
     },
     remove() {
       for (const b of buttons) b.remove();
+    },
+  };
+}
+
+/** The ghost of a pointer pressing the boost, which shows what a gate wants; and the red flash of a clip. Over the scene on a canvas of their own (chunky pixels; the scene's blur would smear them). */
+function makeHint() {
+  const canvas = document.createElement('canvas');
+  canvas.setAttribute('aria-hidden', 'true');
+  Object.assign(canvas.style, {
+    position: 'fixed',
+    inset: '0',
+    width: '100%',
+    height: '100%',
+    pointerEvents: 'none',
+    zIndex: '15',
+    imageRendering: 'pixelated',
+  });
+  const flash = document.createElement('div');
+  flash.setAttribute('aria-hidden', 'true');
+  Object.assign(flash.style, {
+    position: 'fixed',
+    inset: '0',
+    pointerEvents: 'none',
+    zIndex: '15',
+    opacity: '0',
+    background: 'radial-gradient(ellipse at 50% 58%, rgba(255,24,32,0) 22%, rgba(255,24,32,0.5) 68%, rgba(255,12,24,0.88) 100%)',
+  });
+  document.body.append(canvas, flash);
+  const g = canvas.getContext('2d') as CanvasRenderingContext2D;
+  let drawn = false;
+  return {
+    update() {
+      flash.style.opacity = run.flash > 0.01 ? String(run.flash * run.flash) : '0';
+      const k = TEACH.pixel;
+      const w = Math.ceil(window.innerWidth / k);
+      const h = Math.ceil(window.innerHeight / k);
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+        drawn = true;
+      }
+      if (run.hint < 0) {
+        if (drawn) g.clearRect(0, 0, w, h);
+        drawn = false;
+        return;
+      }
+      g.clearRect(0, 0, w, h);
+      drawn = true;
+      // On the boost's button, where it is on the screen (or where the thumb would be, if it's not up).
+      const b = ride.boostScreen;
+      const x = (b.shown ? b.x : window.innerWidth * 0.62) / k;
+      const y = (b.shown ? b.y : window.innerHeight * 0.84) / k;
+      const turn = ghostTurn(run.hint, x - 60 / k, y - 70 / k, x, y, 14, GHOST_CLICK);
+      if (!turn) return;
+      drawGhostPress(g, turn.x, turn.y, turn.since);
+      drawGhostPointer(g, turn.x, turn.y, turn.pose, 0.92 * turn.alpha, fingerPoints(), '#ffeed6');
+    },
+    remove() {
+      canvas.remove();
+      flash.remove();
     },
   };
 }
@@ -821,10 +1211,23 @@ export function BossRun() {
   const parent = useRef<Group>(null);
   const loading = useRef(false);
   const buttons = useRef<ReturnType<typeof makeTakeButtons> | null>(null);
+  const hint = useRef<ReturnType<typeof makeHint> | null>(null);
 
   useEffect(() => {
     buttons.current = makeTakeButtons();
+    hint.current = makeHint();
+    // A tap anywhere on the run is the boost too (one thumb: the rocket's small), unless it's on a button of its own.
+    const tap = (e: PointerEvent) => {
+      if ((boss.phase !== 'run' && boss.phase !== 'armoury') || run.state !== 'ride' || !ride.mounted) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if ((e.target as Element | null)?.closest?.('button, a, input, select, textarea, [role="button"]')) return;
+      pressBoost();
+    };
+    window.addEventListener('pointerdown', tap, true);
     return () => {
+      window.removeEventListener('pointerdown', tap, true);
+      hint.current?.remove();
+      hint.current = null;
       buttons.current?.remove();
       buttons.current = null;
       if (current.fx) for (const f of current.fx.all) f.dispose();
@@ -841,8 +1244,10 @@ export function BossRun() {
     const u = placed ? ride.drive.s - leg.at : Number.NEGATIVE_INFINITY;
     const phase = boss.phase;
     buttons.current?.update();
+    hint.current?.update();
+    run.flash = Math.max(0, run.flash - dt * 2.2);
     if (process.env.NODE_ENV === 'development')
-      (window as unknown as { __bossRun?: unknown }).__bossRun = { run, current, bossHands, takeWeapons, pressBoost, scene: state.scene };
+      (window as unknown as { __bossRun?: unknown }).__bossRun = { run, current, bossHands, takeWeapons, pressBoost, scene: state.scene, GATE_BEATS };
 
     // Its flipbooks, while the run's about.
     const pastIt = !ring.ready || u > ring.run.marks.s_exit + 200;
@@ -887,11 +1292,26 @@ export function BossRun() {
     const fx = current.fx;
     if (phase && pieces && u >= 0) {
       poseKerb(pieces, fx, clock);
-      scrubPieces(pieces, u, fx, clock);
+      scrubPieces(pieces, u);
       // The shutter's rise.
       if (run.shutter >= 0 && run.shutter < 1 && pieces.shutter) {
         run.shutter = Math.min(1, run.shutter + dt / SHUTTER.seconds);
         pieces.shutter.position.y = pieces.shutterY + SHUTTER.rise * smoothstep(0, 1, run.shutter);
+      }
+      // The work table in the lane, dragged aside: slow to start, with some weight to it, and it fetches up against the rack with a thump.
+      if (run.bench >= 0 && run.bench < 1 && pieces.bench) {
+        const was = run.bench;
+        run.bench = Math.min(1, run.bench + dt / BENCH.seconds);
+        const k = run.bench * run.bench * (3 - 2 * run.bench);
+        pieces.bench.position.z = pieces.benchZ - BENCH.shift * k;
+        if (fx && Math.floor(was * 5) !== Math.floor(run.bench * 5)) {
+          here.copy(pieces.bench.position);
+          fx.dust.spawn(clock, here.x + (Math.random() - 0.5) * 5, here.y + 0.1, here.z + 1.6, 0, 1, 0, 5, 7, 0.4, 0, Math.random() * 0.1);
+        }
+        if (was < 1 && run.bench >= 1) {
+          bossSound('ram-impact-2', { level: 0.55 });
+          run.shake = Math.max(run.shake, 0.2);
+        }
       }
       // The exit shutter, going ahead of the bike down the throat, turning over.
       if (run.blown >= 0 && pieces.exit?.visible) {
