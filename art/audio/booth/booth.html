@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BOOTH</title>
+<style>
+  /* The boss HUD's colours (components/boss-hud.ts): cold white is the machine, amber is yours, red is what's coming, cyan is where you are. */
+  :root {
+    --back: #05070e; --plate: #0a0e1a; --line: #20283c; --cold: #dfe9ff; --dim: #7d8aa8;
+    --amber: #ffb300; --amber-dim: #7a5200; --red: #ff3a2a; --cyan: #5ff2ff; --zone: #dfe9ff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; border-radius: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--back); color: var(--cold); font: 13px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    text-transform: uppercase; letter-spacing: 0.08em; display: grid; grid-template-rows: auto 1fr auto; overflow: hidden;
+    -webkit-font-smoothing: none; user-select: none;
+  }
+  button, input, select { font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; background: none; border: 1px solid var(--line); outline: none; }
+  button { cursor: pointer; padding: 0 14px; min-height: 40px; }
+  button:hover { border-color: var(--cold); }
+  button:focus-visible, input:focus-visible, select:focus-visible { border-color: var(--cyan); }
+  button.on { background: var(--cold); color: var(--back); border-color: var(--cold); }
+  kbd { font: inherit; color: var(--dim); margin-left: 10px; font-size: 10px; }
+  button.on kbd { color: var(--back); }
+
+  header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 28px; align-items: stretch; padding: 16px 20px; border-bottom: 1px solid var(--line); }
+  .transport { display: flex; gap: 8px; }
+  .transport button { min-width: 112px; min-height: 76px; font-size: 18px; border-width: 2px; }
+  #rec { color: var(--red); border-color: var(--red); }
+  #rec.on { background: var(--red); color: var(--back); }
+  #rec.on kbd { color: var(--back); }
+  #play.on { background: var(--cyan); border-color: var(--cyan); }
+
+  .clock { display: flex; align-items: center; gap: 22px; min-width: 0; overflow: hidden; }
+  #mode { width: 84px; padding: 6px 0; text-align: center; border: 1px solid var(--line); color: var(--dim); }
+  #mode.count { color: var(--amber); border-color: var(--amber); }
+  #mode.rec { color: var(--back); background: var(--red); border-color: var(--red); }
+  #mode.tail { color: var(--red); border-color: var(--red); }
+  #mode.play { color: var(--back); background: var(--cyan); border-color: var(--cyan); }
+  #mode.filing { color: var(--amber); }
+  #bar { font-size: 64px; line-height: 1; letter-spacing: 0; color: var(--cyan); font-variant-numeric: tabular-nums; min-width: 190px; }
+  #bar small { font-size: 22px; color: var(--dim); margin-left: 10px; }
+  #pulses { display: flex; gap: 6px; align-items: flex-end; }
+  #pulses i { width: 18px; height: 18px; border: 1px solid var(--line); }
+  #pulses i.accent { height: 30px; }
+  #pulses i.middle { height: 24px; }
+  #pulses i.lit { background: var(--cyan); border-color: var(--cyan); }
+  #pulses.count i.lit { background: var(--amber); border-color: var(--amber); }
+
+  .meters { display: grid; gap: 6px; align-content: center; width: 300px; }
+  .meter { display: grid; grid-template-columns: 22px 1fr 58px; gap: 8px; align-items: center; }
+  .meter .well { height: 20px; border: 1px solid var(--line); position: relative; background: var(--plate); }
+  .meter .fill { position: absolute; inset: 0 auto 0 0; background: var(--cold); width: 0; }
+  .meter .hold { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--amber); left: 0; }
+  .meter .well::after { content: ""; position: absolute; top: 0; bottom: 0; left: 90%; width: 1px; background: var(--red); }
+  .meter .db { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .flags { display: flex; gap: 6px; min-height: 22px; }
+  .flag { padding: 3px 7px; border: 1px solid var(--red); color: var(--red); font-size: 11px; }
+  button.flag { min-height: 0; background: var(--red); color: var(--back); }
+  .flag.soft { border-color: var(--amber); color: var(--amber); }
+
+  main { display: grid; grid-template-columns: 264px minmax(0, 1fr); min-height: 0; }
+  nav { border-right: 1px solid var(--line); overflow-y: auto; padding: 8px 0 24px; }
+  .group { padding: 12px 20px 4px; }
+  .group h2 { font-size: 13px; font-weight: 400; display: flex; justify-content: space-between; color: var(--tint); }
+  .group h2 span { color: var(--dim); }
+  .group .key { color: var(--dim); font-size: 11px; margin: 4px 0 8px; }
+  .group .list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .group .list button { display: flex; justify-content: space-between; align-items: center; padding: 0 10px; min-height: 36px; font-size: 12px; }
+  .group .list button b { font-weight: 400; color: var(--dim); font-size: 11px; }
+  .group .list button b.has { color: var(--amber); }
+  .group .list button.on { background: var(--tint); border-color: var(--tint); color: var(--back); }
+  .group .list button.on b { color: var(--back); }
+
+  section { display: grid; grid-template-rows: auto 1fr; min-height: 0; min-width: 0; }
+  .head { display: grid; grid-template-columns: 1fr auto; gap: 20px; align-items: end; padding: 18px 24px; border-bottom: 1px solid var(--line); }
+  .head h1 { font-size: 30px; font-weight: 400; color: var(--zone); letter-spacing: 0.04em; }
+  .head .key { font-size: 18px; margin-top: 8px; }
+  .head .notes { font-size: 18px; color: var(--amber); margin-top: 4px; text-transform: none; letter-spacing: 0.2em; }
+  .head .facts { color: var(--dim); margin-top: 8px; }
+  .head .set { display: flex; gap: 6px; align-items: center; }
+  .head .set button { min-width: 56px; min-height: 48px; }
+  .head .set .gap { width: 14px; }
+
+  #takes { overflow: auto; padding: 8px 24px 24px; }
+  .take { display: grid; grid-template-columns: 44px 140px minmax(120px, 1fr) 112px 150px 78px 216px; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .take .n { color: var(--dim); font-variant-numeric: tabular-nums; }
+  .take.kept .n { color: var(--amber); }
+  .take input[type="text"], .take input[type="number"] { height: 36px; padding: 0 8px; width: 100%; text-transform: none; letter-spacing: 0.02em; user-select: text; }
+  .take .wave { position: relative; height: 56px; border: 1px solid var(--line); background: var(--plate); min-width: 0; }
+  .take .wave canvas { width: 100%; height: 100%; display: block; }
+  .take .wave .head-line { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--cyan); left: 0; display: none; }
+  .take .stats { color: var(--dim); font-size: 11px; display: grid; gap: 3px; font-variant-numeric: tabular-nums; }
+  .take .stats .flags { flex-wrap: wrap; min-height: 0; gap: 3px; }
+  .take .stats .flag { padding: 1px 4px; font-size: 10px; }
+  .take .gain { display: grid; grid-template-columns: 1fr 58px; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+  .take .gain span { text-align: right; color: var(--dim); }
+  .take .acts { display: flex; gap: 4px; }
+  .take .acts button { min-width: 48px; padding: 0 10px; }
+  .take .acts .keep.on { background: var(--amber); border-color: var(--amber); }
+  .take .acts .hear.on { background: var(--cyan); border-color: var(--cyan); }
+  .take.partial { opacity: 0.5; }
+  .take.cols { color: var(--dim); font-size: 10px; padding: 6px 0; }
+  input[type="range"] { -webkit-appearance: none; appearance: none; height: 36px; border: none; width: 100%; background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat; }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 26px; background: var(--amber); border: none; }
+  input[type="range"]::-moz-range-thumb { width: 10px; height: 26px; background: var(--amber); border: none; border-radius: 0; }
+  .empty { color: var(--line); padding: 40px 0; font-size: 30px; }
+
+  footer { display: flex; gap: 22px; align-items: center; padding: 10px 20px; border-top: 1px solid var(--line); color: var(--dim); font-size: 11px; }
+  footer select { height: 36px; padding: 0 8px; color: var(--cold); background: var(--back); max-width: 260px; }
+  footer .v { color: var(--cold); margin-left: 6px; font-variant-numeric: tabular-nums; }
+  footer .space { flex: 1; min-width: 0; color: var(--red); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-transform: none; }
+  #send { min-width: 190px; min-height: 48px; font-size: 14px; color: var(--amber); border: 2px solid var(--amber); }
+  #send.on { background: var(--amber); color: var(--back); }
+</style>
+</head>
+<body>
+<header>
+  <div class="transport">
+    <button type="button" id="rec">REC<kbd>R</kbd></button>
+    <button type="button" id="stop">STOP</button>
+    <button type="button" id="play">PLAY<kbd>SPACE</kbd></button>
+  </div>
+  <div class="clock">
+    <div id="mode">IDLE</div>
+    <div id="bar">--.-<small></small></div>
+    <div id="pulses"></div>
+  </div>
+  <div class="meters">
+    <div class="meter"><span id="pick0">7</span><div class="well"><div class="fill"></div><div class="hold"></div></div><span class="db">--</span></div>
+    <div class="meter"><span id="pick1">8</span><div class="well"><div class="fill"></div><div class="hold"></div></div><span class="db">--</span></div>
+    <div class="flags" id="flags"></div>
+  </div>
+</header>
+<main>
+  <nav id="contexts"></nav>
+  <section>
+    <div class="head">
+      <div>
+        <h1 id="title"></h1>
+        <div class="key" id="key"></div>
+        <div class="notes" id="notes"></div>
+        <div class="facts" id="facts"></div>
+      </div>
+      <div class="set" id="set"></div>
+    </div>
+    <div id="takes"></div>
+  </section>
+</main>
+<footer>
+  <span>OUT</span><select id="output"></select>
+  <span>IN<span class="v" id="input"></span></span>
+  <span>LAT<span class="v" id="latency"></span></span>
+  <span>NUDGE<span class="v" id="nudge"></span></span>
+  <span class="space" id="message"></span>
+  <button type="button" id="send">SEND TO GAME</button>
+</footer>
+<script>
+const RATE = 48000;
+const TINT = { green: '#6dff9a', chrome: '#5ff2ff', hive: '#ff9d7a', desert: '#ffb300', core: '#dfe9ff', boss: '#ff3a2a' };
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (tag === 'button') e.type = 'button';
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+};
+
+let groups = [];
+const groupOf = {};
+let state = null;
+let takes = [];
+let takesVersion = 0;
+let renderWaiting = false;
+let dragging = false;
+let anchor = { position: 0, at: 0 };
+let selected = localStorage.getItem('booth-context') || 'green';
+let times = Number(localStorage.getItem('booth-times')) || 1;
+let localMessage = '';
+const waves = new Map();
+const holds = [{ db: -120, at: 0 }, { db: -120, at: 0 }];
+
+function say(text) {
+  localMessage = text;
+  setTimeout(() => {
+    if (localMessage === text) localMessage = '';
+  }, 6000);
+}
+
+async function post(path, body) {
+  try {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || r.status);
+    return data;
+  } catch (e) {
+    console.error(path, e);
+    say(String(e.message || e));
+    return null;
+  }
+}
+
+const label = (context) => (context.includes(':') ? context.split(':')[1] : groupOf[context].title === context ? 'zone' : context);
+const running = () => state && ['count', 'rec', 'tail', 'filing'].includes(state.mode);
+
+function record() {
+  if (!state || running()) return;
+  post('/api/record', { context: selected, times });
+}
+function stop() {
+  post('/api/stop');
+}
+function play(only) {
+  post('/api/play', { context: selected, takes: only == null ? null : [only] });
+}
+function toggle() {
+  if (!state) return;
+  if (state.mode === 'idle') play(null);
+  else stop();
+}
+
+function choose(context) {
+  selected = context;
+  localStorage.setItem('booth-context', context);
+  if (state && state.mode === 'play' && state.context !== context) stop();
+  paintContexts();
+  paintHead();
+  paintTakes();
+}
+
+function paintContexts() {
+  const nav = $('contexts');
+  nav.replaceChildren();
+  for (const g of groups) {
+    const box = el('div', 'group');
+    box.style.setProperty('--tint', TINT[g.title]);
+    const h = el('h2', '', g.title);
+    h.append(el('span', '', `${g.bpm} · ${g.metre}`));
+    box.append(h, el('div', 'key', g.key));
+    const list = el('div', 'list');
+    for (const context of g.contexts) {
+      const b = el('button', context === selected ? 'on' : '', label(context));
+      const mine = takes.filter((t) => t.context === context && !t.partial);
+      const kept = mine.filter((t) => t.kept).length;
+      if (mine.length) b.append(el('b', kept ? 'has' : '', `${kept}/${mine.length}`));
+      b.onclick = () => {
+        b.blur();
+        choose(context);
+      };
+      list.append(b);
+    }
+    box.append(list);
+    nav.append(box);
+  }
+}
+
+function paintHead() {
+  const g = groupOf[selected];
+  if (!g) return;
+  document.body.style.setProperty('--zone', TINT[g.title]);
+  $('title').textContent = selected;
+  $('key').textContent = g.key;
+  $('notes').textContent = g.notes;
+  $('facts').textContent = `${g.bpm} BPM · ${g.metre} · ${g.bars * times} BARS`;
+  const set = $('set');
+  set.replaceChildren();
+  for (const n of [1, 2, 4]) {
+    const b = el('button', n === times ? 'on' : '', `${n}X`);
+    b.onclick = () => {
+      b.blur();
+      times = n;
+      localStorage.setItem('booth-times', String(n));
+      paintHead();
+    };
+    set.append(b);
+  }
+  set.append(el('span', 'gap'));
+  const click = el('button', state?.click_through ? 'on' : '', 'CLICK');
+  click.onclick = async () => {
+    click.blur();
+    await post('/api/click', { through: !state?.click_through });
+  };
+  set.append(click);
+}
+
+function drawWave(canvas, peaks, kept) {
+  const ratio = window.devicePixelRatio || 1;
+  const w = Math.max(1, Math.round(canvas.clientWidth * ratio));
+  const h = Math.max(1, Math.round(canvas.clientHeight * ratio));
+  canvas.width = w;
+  canvas.height = h;
+  const g = canvas.getContext('2d');
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = kept ? '#ffb300' : '#7d8aa8';
+  const top = Math.max(0.05, ...peaks);
+  for (let x = 0; x < w; x++) {
+    const a = Math.floor((x / w) * peaks.length);
+    const b = Math.max(a + 1, Math.floor(((x + 1) / w) * peaks.length));
+    let v = 0;
+    for (let i = a; i < b; i++) v = Math.max(v, peaks[i]);
+    const tall = Math.max(1, Math.round((v / top) * (h - 2)));
+    g.fillRect(x, Math.round((h - tall) / 2), 1, tall);
+  }
+}
+
+async function wave(take, canvas) {
+  const key = `${take.context}/${take.take}/${take.cut_when}`;
+  if (!waves.has(key)) {
+    const r = await fetch(`/api/wave?context=${encodeURIComponent(take.context)}&take=${take.take}`);
+    if (!r.ok) return;
+    waves.set(key, (await r.json()).peaks);
+  }
+  if (canvas.isConnected) drawWave(canvas, waves.get(key), take.kept);
+}
+
+const gainDb = (gain) => (gain > 0 ? 20 * Math.log10(gain) : -60);
+const dbText = (v) => (v == null ? '--' : v.toFixed(1));
+
+function takeRow(t) {
+  const row = el('div', `take${t.kept ? ' kept' : ''}${t.partial ? ' partial' : ''}`);
+  const change = (body) => post('/api/take', { context: t.context, take: t.take, ...body });
+  row.append(el('div', 'n', String(t.take).padStart(3, '0')));
+
+  const name = el('input');
+  name.type = 'text';
+  name.value = t.name;
+  name.placeholder = 'NAME';
+  name.maxLength = 80;
+  name.onkeydown = (e) => {
+    if (e.key === 'Enter' || e.key === 'Escape') name.blur();
+  };
+  name.onchange = () => change({ name: name.value });
+  row.append(name);
+
+  const well = el('div', 'wave');
+  const canvas = el('canvas');
+  const line = el('div', 'head-line');
+  line.dataset.take = t.take;
+  line.dataset.frames = t.frames;
+  well.append(canvas, line);
+  row.append(well);
+
+  const stats = el('div', 'stats');
+  if (t.partial) stats.append(el('div', '', 'PARTIAL'));
+  else {
+    stats.append(el('div', '', `PK ${dbText(t.peak_db)}`), el('div', '', `LUFS ${dbText(t.lufs)}`), el('div', '', `${t.times}X · TAIL ${t.tail_s.toFixed(1)}`));
+    const flags = el('div', 'flags');
+    for (const f of t.flags) flags.append(el('span', `flag${f === 'tail' || f === 'seam' ? ' soft' : ''}`, f));
+    if (t.flags.length) stats.append(flags);
+  }
+  row.append(stats);
+
+  const gain = el('div', 'gain');
+  const slider = el('input');
+  slider.type = 'range';
+  slider.min = -24;
+  slider.max = 12;
+  slider.step = 0.5;
+  slider.value = gainDb(t.gain);
+  const read = el('span', '', `${gainDb(t.gain).toFixed(1)} DB`);
+  let sent = 0;
+  const send = (final) => {
+    const dbv = Number(slider.value);
+    read.textContent = `${dbv.toFixed(1)} DB`;
+    if (final || performance.now() - sent > 120) {
+      sent = performance.now();
+      change({ gain: 10 ** (dbv / 20) });
+    }
+  };
+  slider.onpointerdown = () => {
+    dragging = true;
+  };
+  slider.oninput = () => send(false);
+  slider.onchange = () => {
+    send(true);
+    slider.blur();
+  };
+  slider.ondblclick = () => {
+    slider.value = 0;
+    send(true);
+    slider.blur();
+  };
+  gain.append(slider, read);
+  row.append(gain);
+
+  const nudge = el('input');
+  nudge.type = 'number';
+  nudge.step = 1;
+  nudge.value = t.nudge_ms;
+  nudge.title = 'NUDGE MS';
+  nudge.onkeydown = (e) => {
+    if (e.key === 'Enter' || e.key === 'Escape') nudge.blur();
+  };
+  nudge.onchange = () => change({ nudge_ms: Number(nudge.value) || 0 });
+  row.append(nudge);
+
+  const acts = el('div', 'acts');
+  const press = (b, fn) => {
+    b.onclick = () => {
+      b.blur();
+      fn();
+    };
+    acts.append(b);
+  };
+  if (!t.partial) {
+    if (t.times === 1) press(el('button', t.wrap === 'pass2' ? 'on' : '', t.wrap === 'pass2' ? 'PASS 2' : 'FOLD'), () => change({ wrap: t.wrap === 'pass2' ? 'fold' : 'pass2' }));
+    press(el('button', `keep${t.kept ? ' on' : ''}`, 'KEEP'), () => change({ kept: !t.kept }));
+    const hear = el('button', 'hear', '▶');
+    hear.dataset.take = t.take;
+    press(hear, () => {
+      const a = state && state.mode === 'play' && state.auditioning;
+      if (a && a.context === t.context && a.takes && a.takes.length === 1 && a.takes[0] === t.take) stop();
+      else play(t.take);
+    });
+  } else {
+    nudge.disabled = true;
+    slider.disabled = true;
+  }
+  press(el('button', 'discard', '✕'), () => post('/api/discard', { context: t.context, take: t.take }));
+  row.append(acts);
+  if (!t.partial) requestAnimationFrame(() => wave(t, canvas));
+  return row;
+}
+
+function paintTakes() {
+  const box = $('takes');
+  const inside = document.activeElement;
+  if (dragging || (inside && inside.tagName === 'INPUT' && box.contains(inside))) {
+    // Mid-edit: the list waits for the field to be left, so typing and dragging aren't cut off.
+    renderWaiting = true;
+    return;
+  }
+  renderWaiting = false;
+  const mine = takes.filter((t) => t.context === selected).sort((a, b) => b.take - a.take);
+  const cols = el('div', 'take cols');
+  cols.append(...['', 'NAME', '', '', 'GAIN', 'NUDGE MS', ''].map((words) => el('div', '', words)));
+  box.replaceChildren(...(mine.length ? [cols, ...mine.map(takeRow)] : [el('div', 'empty', '—')]));
+}
+
+async function loadTakes() {
+  try {
+    const data = await (await fetch('/api/takes')).json();
+    takes = data.takes;
+    takesVersion = data.version;
+    paintContexts();
+    paintTakes();
+  } catch (e) {
+    console.error('takes', e);
+  }
+}
+
+function paintState() {
+  const s = state;
+  if (!s) {
+    $('mode').textContent = 'OFFLINE';
+    $('mode').className = '';
+    return;
+  }
+  const mode = s.mode === 'idle' && !s.ready ? 'wait' : s.mode;
+  $('mode').textContent = { count: 'COUNT', rec: 'REC', tail: 'TAIL', filing: 'FILING', play: 'PLAY', idle: 'IDLE', wait: 'WAIT' }[mode];
+  $('mode').className = mode;
+  $('rec').classList.toggle('on', ['count', 'rec', 'tail'].includes(s.mode));
+  $('play').classList.toggle('on', s.mode === 'play');
+
+  const now = performance.now();
+  document.querySelectorAll('.meter').forEach((m, i) => {
+    const v = s.meters[i];
+    const level = v == null ? -120 : v;
+    const hold = holds[i];
+    if (level >= hold.db || now - hold.at > 1500) {
+      hold.db = level;
+      hold.at = now;
+    }
+    const wide = (x) => `${Math.max(0, Math.min(100, ((x + 60) / 60) * 100))}%`;
+    m.querySelector('.fill').style.width = wide(level);
+    m.querySelector('.hold').style.left = wide(hold.db);
+    m.querySelector('.db').textContent = hold.db <= -120 ? '--' : hold.db.toFixed(1);
+    m.querySelector('.fill').style.background = s.clip[i] ? 'var(--red)' : 'var(--cold)';
+  });
+  $('pick0').textContent = s.picks[0];
+  $('pick1').textContent = s.picks[1];
+
+  const flags = [];
+  if (s.clip.some(Boolean)) flags.push(['CLIP', 'button']);
+  if (s.silent) flags.push(['SILENT']);
+  if (s.stalled) flags.push(['STALLED']);
+  if (s.xruns) flags.push([`XRUN ${s.xruns}`]);
+  if (!s.same_clock) flags.push(['CLOCK']);
+  const box = $('flags');
+  const text = flags.map((f) => f[0]).join('|');
+  if (box.dataset.text !== text) {
+    box.dataset.text = text;
+    box.replaceChildren(
+      ...flags.map(([words, kind]) => {
+        const f = el(kind || 'span', 'flag', words);
+        if (kind) f.onclick = () => post('/api/clear');
+        return f;
+      })
+    );
+  }
+
+  const out = $('output');
+  const names = s.outputs.join('|');
+  if (out.dataset.names !== names) {
+    out.dataset.names = names;
+    out.replaceChildren(...s.outputs.map((n) => {
+      const o = el('option', '', n);
+      o.value = n;
+      return o;
+    }));
+  }
+  if (document.activeElement !== out) out.value = s.output;
+  $('input').textContent = `${s.input} ${s.picks.join('·')}`;
+  $('latency').textContent = `${s.latency_ms.toFixed(1)} MS`;
+  $('nudge').textContent = `${s.nudge_ms} MS`;
+  $('message').textContent = localMessage || s.message || '';
+
+  const click = $('set').lastElementChild;
+  if (click) click.classList.toggle('on', s.click_through);
+  const a = s.mode === 'play' ? s.auditioning : null;
+  document.querySelectorAll('.hear').forEach((b) => {
+    b.classList.toggle('on', !!a && a.context === selected && !!a.takes && a.takes.includes(Number(b.dataset.take)));
+  });
+}
+
+function paintClock() {
+  requestAnimationFrame(paintClock);
+  const s = state;
+  const bar = $('bar');
+  const lamps = $('pulses');
+  const moving = s && ['count', 'rec', 'tail', 'play'].includes(s.mode);
+  const g = groupOf[(moving && s.context) || selected];
+  if (!g) return;
+  if (lamps.childElementCount !== g.pulses || lamps.dataset.zone !== g.zone) {
+    lamps.dataset.zone = g.zone;
+    lamps.replaceChildren(...Array.from({ length: g.pulses }, (_, i) => el('i', i === 0 ? 'accent' : g.accents.includes(i) ? 'middle' : '')));
+  }
+  let lit = -1;
+  let words = '--.-';
+  let of = '';
+  if (moving) {
+    const position = anchor.position + ((performance.now() - anchor.at) / 1000) * RATE;
+    const pulse = g.pulse_frames;
+    const barFrames = pulse * g.pulses;
+    if (s.mode === 'count' || position < 0) {
+      lit = Math.max(0, Math.min(g.pulses - 1, Math.floor((position + barFrames) / pulse)));
+      words = `00.${lit + 1}`;
+    } else {
+      let p = position;
+      let bars = g.bars;
+      if (s.mode === 'play') p %= g.loop_frames;
+      else if (p >= s.frames) p -= s.frames;
+      else bars = g.bars * s.times;
+      const b = Math.floor(p / barFrames);
+      lit = Math.min(g.pulses - 1, Math.floor((p - b * barFrames) / pulse));
+      words = `${String(Math.min(b, bars - 1) + 1).padStart(2, '0')}.${lit + 1}`;
+      of = `/ ${String(bars).padStart(2, '0')}`;
+    }
+    const a = s.mode === 'play' ? s.auditioning : null;
+    document.querySelectorAll('.head-line').forEach((line) => {
+      const on = !!a && a.context === selected && (a.takes ? a.takes.includes(Number(line.dataset.take)) : line.closest('.take').classList.contains('kept'));
+      line.style.display = on ? 'block' : 'none';
+      if (on) line.style.left = `${((position % Number(line.dataset.frames)) / Number(line.dataset.frames)) * 100}%`;
+    });
+  } else for (const line of document.querySelectorAll('.head-line')) line.style.display = 'none';
+  lamps.className = s?.mode === 'count' ? 'count' : '';
+  for (const [i, lamp] of [...lamps.children].entries()) lamp.classList.toggle('lit', i === lit);
+  if (bar.firstChild.nodeValue !== words) bar.firstChild.nodeValue = words;
+  if (bar.lastChild.textContent !== of) bar.lastChild.textContent = of;
+}
+
+async function poll() {
+  try {
+    const r = await fetch('/api/state');
+    state = await r.json();
+    anchor = { position: state.position, at: performance.now() };
+  } catch {
+    state = null;
+  }
+  paintState();
+  if (state && state.version !== takesVersion) await loadTakes();
+  setTimeout(poll, 90);
+}
+
+const typing = (target) => ['TEXTAREA', 'SELECT'].includes(target.tagName) || (target.tagName === 'INPUT' && target.type !== 'range');
+document.addEventListener('keydown', (e) => {
+  if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (!e.repeat) toggle();
+  } else if (e.code === 'KeyR' && !e.repeat) record();
+});
+// A focused button would also fire on the space bar's release.
+document.addEventListener('keyup', (e) => {
+  if (e.code === 'Space' && !typing(e.target)) e.preventDefault();
+});
+$('takes').addEventListener('focusout', () => {
+  if (renderWaiting) setTimeout(paintTakes, 0);
+});
+// Safari doesn't focus a slider that's being dragged, so the drag is tracked by hand.
+window.addEventListener('pointerup', () => {
+  dragging = false;
+  if (renderWaiting) setTimeout(paintTakes, 0);
+});
+$('rec').onclick = () => {
+  $('rec').blur();
+  record();
+};
+$('stop').onclick = () => {
+  $('stop').blur();
+  stop();
+};
+$('play').onclick = () => {
+  $('play').blur();
+  toggle();
+};
+$('output').onchange = async () => {
+  await post('/api/output', { output: $('output').value });
+  $('output').blur();
+};
+$('send').onclick = async () => {
+  const b = $('send');
+  b.blur();
+  const done = await post('/api/send');
+  if (!done) return;
+  b.textContent = `SENT ${done.sent}`;
+  b.classList.add('on');
+  setTimeout(() => {
+    b.textContent = 'SEND TO GAME';
+    b.classList.remove('on');
+  }, 2500);
+};
+window.addEventListener('resize', paintTakes);
+
+(async () => {
+  const data = await (await fetch('/api/contexts')).json();
+  groups = data.groups;
+  for (const g of groups) for (const context of g.contexts) groupOf[context] = g;
+  if (!groupOf[selected]) selected = 'green';
+  if (![1, 2, 4].includes(times)) times = 1;
+  paintContexts();
+  paintHead();
+  paintClock();
+  poll();
+})();
+</script>
+</body>
+</html>
