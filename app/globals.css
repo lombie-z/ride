@@ -47,14 +47,36 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* The ticket slides in from above while the page loads (components/ticket.tsx, `?loading=b`). */
-@keyframes ticket-in {
-  from {
-    transform: translateY(-120%);
+/* The loading screen's printer (components/loading-screen.tsx): all on the compositor, so it keeps going while the main thread links shaders. */
+@keyframes feed-scan {
+  50% {
+    transform: translateX(calc(var(--scan, 100%) - 28px));
   }
 }
+@keyframes feed-judder {
+  25% {
+    transform: translateY(-1px);
+  }
+  60% {
+    transform: translateY(1px);
+  }
+}
+@keyframes slot-in {
+  from {
+    opacity: 0;
+  }
+}
+.loading-slot {
+  box-shadow:
+    0 -2px 0 #80ff70,
+    0 -4px 16px rgba(128, 255, 112, 0.45);
+  animation: slot-in 0.4s ease-out both;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .ticket-in {
-    animation: ticket-in 0.7s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+  .feed-scan {
+    animation: feed-scan 1.1s steps(22) infinite;
+  }
+  .feed-judder {
+    animation: feed-judder 0.22s steps(1) infinite;
   }
 }

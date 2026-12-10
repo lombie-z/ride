@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { journey, smoothstep, warm } from '@/lib/journey';
 import { cn } from '@/lib/utils';
 
@@ -9,11 +9,11 @@ import { cn } from '@/lib/utils';
 // the oncoming wave and breaks up into pixels; the rest of the ticket goes to pixels as the wave reaches the corner.
 // Drawn on its own small canvas so it can pixelate like the scene.
 
-const W = 300; // CSS px
-const H = 136;
+export const W = 300; // CSS px
+export const H = 136;
 const STUB = 70; // the stub's width, on the right
 const BAND = 22; // the white brand band along the foot
-const PAD = 80; // room round the ticket for the stub to tumble into
+export const PAD = 80; // room round the ticket for the stub to tumble into
 const CELL = 7; // the scene's pixel size (lib/journey.ts pixelSize)
 
 const STOCK = '#0c0f0d';
@@ -35,7 +35,7 @@ function seeded(seed: number) {
   };
 }
 
-type Fonts = { print: string; marker: string; band: string };
+export type Fonts = { print: string; marker: string; band: string };
 
 /** The ticket's outline: one side of the torn edge, slightly ragged all round like worn card. */
 function outline(ctx: CanvasRenderingContext2D, part: 'body' | 'stub') {
@@ -121,12 +121,57 @@ function printText(ctx: CanvasRenderingContext2D, fonts: Fonts) {
   ctx.fillText('95C50183', tear + 8, 84);
 }
 
+/** The marker over the print: the film struck out and "Scroll to enter" scrawled over it, the screen changed to 3D. */
+export function drawScrawl(ctx: CanvasRenderingContext2D, fonts: Fonts) {
+  ctx.strokeStyle = MARKER;
+  ctx.fillStyle = MARKER;
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(20, 31);
+  ctx.bezierCurveTo(70, 28, 130, 33, 190, 29);
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(62, 25);
+  ctx.rotate(-0.05);
+  ctx.font = `19px ${fonts.marker}`;
+  ctx.fillText('Scroll to enter', 0, 0);
+  ctx.restore();
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(22, 72);
+  ctx.lineTo(54, 58);
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(46, 80);
+  ctx.rotate(-0.08);
+  ctx.font = `20px ${fonts.marker}`;
+  ctx.fillText('3D', 0, 0);
+  ctx.restore();
+  // An arrow down, scrawled.
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(206, 58);
+  ctx.quadraticCurveTo(209, 76, 207, 94);
+  ctx.moveTo(199, 85);
+  ctx.lineTo(207, 95);
+  ctx.lineTo(214, 84);
+  ctx.stroke();
+}
+
 /**
  * The ticket's two halves, drawn separately so the stub can tear away. `what`: the card on its own, or the print and the
  * marker on a transparent layer of their own (the loading screen prints the ticket as it loads: they're wiped on over the
  * card), or both.
  */
-function drawTicket(ctx: CanvasRenderingContext2D, part: 'body' | 'stub', fonts: Fonts, scale: number, what: 'card' | 'print' | 'both' = 'both') {
+export function drawTicket(
+  ctx: CanvasRenderingContext2D,
+  part: 'body' | 'stub',
+  fonts: Fonts,
+  scale: number,
+  what: 'card' | 'print' | 'both' = 'both',
+  scrawl = true
+) {
   ctx.save();
   if (what === 'print') {
     outline(ctx, part);
@@ -193,41 +238,7 @@ function drawTicket(ctx: CanvasRenderingContext2D, part: 'body' | 'stub', fonts:
     ctx.drawImage(ink, 0, 0);
     ctx.restore();
 
-    // Marker over the print: the film struck out and "Scroll to enter" scrawled over it, the screen changed to 3D.
-    ctx.strokeStyle = MARKER;
-    ctx.fillStyle = MARKER;
-    ctx.lineCap = 'round';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(20, 31);
-    ctx.bezierCurveTo(70, 28, 130, 33, 190, 29);
-    ctx.stroke();
-    ctx.save();
-    ctx.translate(62, 25);
-    ctx.rotate(-0.05);
-    ctx.font = `19px ${fonts.marker}`;
-    ctx.fillText('Scroll to enter', 0, 0);
-    ctx.restore();
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(22, 72);
-    ctx.lineTo(54, 58);
-    ctx.stroke();
-    ctx.save();
-    ctx.translate(46, 80);
-    ctx.rotate(-0.08);
-    ctx.font = `20px ${fonts.marker}`;
-    ctx.fillText('3D', 0, 0);
-    ctx.restore();
-    // An arrow down, scrawled.
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(206, 58);
-    ctx.quadraticCurveTo(209, 76, 207, 94);
-    ctx.moveTo(199, 85);
-    ctx.lineTo(207, 95);
-    ctx.lineTo(214, 84);
-    ctx.stroke();
+    if (scrawl) drawScrawl(ctx, fonts);
   }
 
   if (what !== 'print') {
@@ -269,16 +280,21 @@ function pixelated(ctx: CanvasRenderingContext2D, source: HTMLCanvasElement, dpr
   ctx.drawImage(small, 0, 0, source.width, source.height);
 }
 
-/**
- * `printing`: 0 to 1, and the ticket's still being printed (the loading screen's `?loading=b`): the card's there, and its
- * print and marker are wiped on by a green print head, left to right, as it grows. Left out, it's whole.
- */
-export function Ticket({ printing }: { printing?: number }) {
+/** The ticket's three typefaces, from the page's CSS variables, and a promise for their being loaded (nothing else on the page uses them, so they have to be asked for). */
+export function ticketFonts() {
+  const root = getComputedStyle(document.documentElement);
+  const fonts: Fonts = {
+    print: root.getPropertyValue('--font-print') || 'monospace',
+    marker: root.getPropertyValue('--font-marker') || 'cursive',
+    band: root.getPropertyValue('--font-band') || 'sans-serif',
+  };
+  const loaded = Promise.all([`9px ${fonts.print}`, `21px ${fonts.marker}`, `700 17px ${fonts.band}`].map((f) => document.fonts.load(f)));
+  return { fonts, loaded };
+}
+
+/** `hidden`: laid out and drawn but not shown, till the loading screen's ticket has flown to its place (components/loading-screen.tsx). */
+export function Ticket({ hidden = false }: { hidden?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const printed = useRef(printing);
-  printed.current = printing;
-  // (Decided once, at the start.)
-  const [loading] = useState(printing !== undefined);
 
   useEffect(() => {
     const el = canvas.current;
@@ -296,14 +312,9 @@ export function Ticket({ printing }: { printing?: number }) {
       marginRight: `${-(PAD - 32) * ui}px`,
     });
     const ctx = el.getContext('2d') as CanvasRenderingContext2D;
-    const root = getComputedStyle(document.documentElement);
-    const fonts: Fonts = {
-      print: root.getPropertyValue('--font-print') || 'monospace',
-      marker: root.getPropertyValue('--font-marker') || 'cursive',
-      band: root.getPropertyValue('--font-band') || 'sans-serif',
-    };
+    const { fonts, loaded } = ticketFonts();
 
-    const layer = (part: 'body' | 'stub', what: 'card' | 'print' | 'both' = 'both') => {
+    const layer = (part: 'body' | 'stub') => {
       const c = document.createElement('canvas');
       c.width = el.width;
       c.height = el.height;
@@ -313,24 +324,16 @@ export function Ticket({ printing }: { printing?: number }) {
       g.translate(PAD + W / 2, PAD + H / 2);
       g.rotate(-0.1);
       g.translate(-W / 2, -H / 2);
-      drawTicket(g, part, fonts, scale, what);
+      drawTicket(g, part, fonts, scale);
       return c;
     };
     let body = layer('body');
     let stub = layer('stub');
     let last = -1;
-    let lastPrinted = -1;
-    // (While it's printing: the card, and the print on layers of their own.)
-    let cards = loading ? [layer('body', 'card'), layer('stub', 'card')] : [];
-    let prints = loading ? [layer('body', 'print'), layer('stub', 'print')] : [];
-    // Redraw once the ticket's fonts are in (nothing else on the page uses them, so they have to be asked for).
-    Promise.all([`9px ${fonts.print}`, `21px ${fonts.marker}`, `700 17px ${fonts.band}`].map((f) => document.fonts.load(f))).then(() => {
+    // Redraw once the ticket's fonts are in.
+    loaded.then(() => {
       body = layer('body');
       stub = layer('stub');
-      if (loading) {
-        cards = [layer('body', 'card'), layer('stub', 'card')];
-        prints = [layer('body', 'print'), layer('stub', 'print')];
-      }
       last = -1;
     });
     const scratch = document.createElement('canvas');
@@ -343,39 +346,9 @@ export function Ticket({ printing }: { printing?: number }) {
       raf = requestAnimationFrame(tick);
       // (Not while the loading screen's tour is putting the camera down the scroll.)
       const s = warm.at === null ? journey.sweep : 0;
-      const p = printed.current ?? 1;
-      if (s === last && p === lastPrinted) return;
+      if (s === last) return;
       last = s;
-      lastPrinted = p;
       ctx.clearRect(0, 0, el.width, el.height);
-      if (p < 1 && s === 0) {
-        // Still printing: the card, then the print up to the head (in the ticket's own, slightly askew, frame).
-        for (const c of cards) ctx.drawImage(c, 0, 0);
-        const local = () => {
-          ctx.setTransform(scale, 0, 0, scale, 0, 0);
-          ctx.translate(PAD + W / 2, PAD + H / 2);
-          ctx.rotate(-0.1);
-          ctx.translate(-W / 2, -H / 2);
-        };
-        ctx.save();
-        local();
-        ctx.beginPath();
-        ctx.rect(-PAD, -PAD, PAD + p * W, H + PAD * 2);
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clip();
-        for (const c of prints) ctx.drawImage(c, 0, 0);
-        ctx.restore();
-        if (p > 0) {
-          ctx.save();
-          local();
-          ctx.shadowColor = MARKER;
-          ctx.shadowBlur = 8;
-          ctx.fillStyle = MARKER;
-          ctx.fillRect(p * W - 1, 0, 2, H - BAND);
-          ctx.restore();
-        }
-        return;
-      }
       // The stub: tears off, swinging down round its top corner, then drops into the oncoming wave, breaking up into
       // pixels as it goes.
       const tear = smoothstep(0.02, 0.4, s);
@@ -402,14 +375,18 @@ export function Ticket({ printing }: { printing?: number }) {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [loading]);
+  }, []);
 
   return (
     <canvas
       ref={canvas}
       aria-label="Scroll to enter"
       role="img"
-      className={cn('pointer-events-none fixed top-0 right-0', loading ? 'ticket-in z-30' : 'z-10')}
+      data-ticket
+      className={cn(
+        'pointer-events-none fixed top-0 right-0 z-10',
+        hidden ? 'opacity-0' : 'opacity-100 motion-reduce:transition-opacity motion-reduce:duration-300'
+      )}
     />
   );
 }

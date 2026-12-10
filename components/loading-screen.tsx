@@ -1,36 +1,27 @@
 'use client';
 
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { drawScrawl, drawTicket, H, PAD, ticketFonts, W } from '@/components/ticket';
 import { GLYPH_W, pixelText } from '@/components/trace-looks/shared';
 import { heroStageSize } from '@/lib/journey';
 import { cn } from '@/lib/utils';
 
-// What shows while the heavy things load: the blog's plaster and the planter's still, which the live hero then replaces
-// in the same place, and one of three ways of showing how far it's got (`?loading=a|b|c`). The progress is real: the
-// downloads, every shader linked, a tour of the scroll (components/three/loading-progress.ts), never a timer; what's shown
-// eases toward it and never ahead. No CSS animation here waits on the main thread, which is busy linking shaders: the
-// bar, the number and the pool are drawn small and scaled up, and move on the compositor where they can.
-//   a  Oil: a pool of the planter's black rises under it, its falls running into it, the number in the pool.
-//   b  Ticket: the ticket in the corner (components/ticket.tsx) is printed as it loads, a green print head wiping across.
-//   c  Sweep: the site's pixel sweep played as the bar: black pixels take the page from the bottom left, then clear off the hero.
+// What shows while the heavy things load: the ticket (components/ticket.tsx) is the event. It's printed out of a slot at the
+// foot of the page, large, over the planter's still on the blog's plaster: the paper feeds up a step at a time as the real
+// work gets done (the downloads, every shader linked, a tour of the scroll: components/three/loading-progress.ts), how much of
+// the ticket exists is how much has loaded, and the green of the head is at its working edge. Nothing waits on the main
+// thread to look busy: when it's tied up linking shaders the head keeps scanning, the slot glows and the paper judders, all
+// on the compositor. At the end the last line burns in, the ticket's stamped, and it flies to where the page's own ticket
+// sits, as the hero comes alive under it: that flight is the hand-over. The page's ticket (hidden till then) takes its place.
 
-export type LoadingLook = 'a' | 'b' | 'c';
-export const DEFAULT_LOADING: LoadingLook = 'c';
-
-/** `?loading=` (read once, in the browser), else the default. */
-export function useLoadingLook() {
-  const [look, setLook] = useState<LoadingLook>(DEFAULT_LOADING);
-  useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get('loading');
-    if (wanted === 'a' || wanted === 'b' || wanted === 'c') setLook(wanted);
-  }, []);
-  return look;
-}
-
-const PLASTER = [245, 242, 237] as const;
-const OIL = '#0b0b0d';
-const SHEEN = '#2b2b30';
 const PHOSPHOR = [128, 255, 112] as const;
+const MX = 40; // room round the ticket for its shadow, and the slot's width beyond it (ticket units)
+const MY = 28;
+const STEPS = 26; // the paper's feed, in steps
+const FRESH = 15; // how much of the paper just printed glows (ticket units)
+const BURN = 0.32; // seconds the last line burns, and the stamp thumps
+const FLIGHT = 0.95;
+const STAMP = [{ transform: 'scale(1)' }, { transform: 'scale(1.045)', offset: 0.35 }, { transform: 'scale(1)' }];
 
 const useCalm = () => {
   const [calm, setCalm] = useState(false);
@@ -38,59 +29,24 @@ const useCalm = () => {
   return calm;
 };
 
-/** What's shown (0 to 1): eased toward the real progress and never past it; all of it at once when calm. */
-function useShown(progress: number, calm: boolean) {
-  const target = useRef(0);
-  const shown = useRef(0);
-  target.current = progress / 100;
-  if (calm) shown.current = target.current;
-  return { target, shown };
-}
-
-const hash = (x: number, y: number) => {
-  const h = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
-  return h - Math.floor(h);
-};
-
-/** A canvas of whole cells, `cell` CSS px each, kept to its box and shown pixelated. `draw` runs every frame. */
-function useCells(
-  box: React.RefObject<HTMLCanvasElement | null>,
-  cell: () => number,
-  draw: (g: CanvasRenderingContext2D, cols: number, rows: number, t: number, dt: number) => boolean | undefined
-) {
-  const drawRef = useRef(draw);
-  drawRef.current = draw;
-  const cellRef = useRef(cell);
-  cellRef.current = cell;
+/** The ticket's size on the page while it prints (CSS px per ticket unit), and where the slot is. */
+function useLayout() {
+  const [layout, setLayout] = useState({ s: 1.4, slot: 600, w: 1280, known: false });
   useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const g = el.getContext('2d') as CanvasRenderingContext2D;
-    let raf = 0;
-    let last = performance.now();
-    let size = '';
-    const tick = (now: number) => {
-      raf = requestAnimationFrame(tick);
-      const c = cellRef.current();
-      const cols = Math.ceil(el.clientWidth / c);
-      const rows = Math.ceil(el.clientHeight / c);
-      if (!cols || !rows) return;
-      if (size !== `${cols}x${rows}`) {
-        size = `${cols}x${rows}`;
-        el.width = cols;
-        el.height = rows;
-      }
-      const dt = Math.min(0.1, (now - last) / 1000);
-      last = now;
-      drawRef.current(g, cols, rows, now / 1000, dt);
+    const fit = () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      setLayout({ s: Math.min((w * 0.88) / (W + 24), (h * 0.4) / H, 2), slot: h - Math.max(56, h * 0.09), w, known: true });
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [box]);
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
+  return layout;
 }
 
 /** The planter's still, in the live hero's own box so the one replaces the other without a move; its square edge feathered into the plaster. */
-function Still({ show = true }: { show?: boolean }) {
+function Still() {
   const img = useRef<HTMLImageElement>(null);
   const [loaded, setLoaded] = useState(false);
   // (It may have arrived before this hydrated.)
@@ -114,7 +70,7 @@ function Still({ show = true }: { show?: boolean }) {
       onLoad={() => setLoaded(true)}
       className={cn(
         'absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 object-contain transition-opacity duration-500 ease-out',
-        loaded && show ? 'opacity-100' : 'opacity-0'
+        loaded ? 'opacity-100' : 'opacity-0'
       )}
       style={{
         width: size ?? 'min(calc(min(640px, 100vw) - 48px), 72svh)',
@@ -126,148 +82,262 @@ function Still({ show = true }: { show?: boolean }) {
   );
 }
 
-/** The pool's height, in CSS px: from the bottom of the still's box (its falls end there) to the bottom of the page. */
-const poolHeight = () => {
-  const w = window.innerWidth;
-  const h = window.innerHeight;
-  return Math.round(h - (h / 2 + heroStageSize(w, h) / 2) + 26);
-};
+type Run = { target: number; ready: boolean };
 
-function Oil({ progress, ready, calm }: { progress: number; ready: boolean; calm: boolean }) {
-  const box = useRef<HTMLCanvasElement>(null);
-  const { target, shown } = useShown(progress, calm);
-  const [height, setHeight] = useState(180);
+/** The paper, and the slot it comes out of; flies off when it's done. */
+function Printer({
+  progress,
+  ready,
+  calm,
+  layout,
+  onFly,
+  onReveal,
+  onLanded,
+}: {
+  progress: number;
+  ready: boolean;
+  calm: boolean;
+  layout: { s: number; slot: number };
+  onFly: () => void;
+  onReveal: () => void;
+  onLanded: () => void;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const paper = useRef<HTMLCanvasElement>(null);
+  const slotRef = useRef<HTMLDivElement>(null);
+  const count = useRef<HTMLCanvasElement>(null);
+  const run = useRef<Run>({ target: 0, ready: false });
+  run.current = { target: progress / 100, ready };
+  const callbacks = useRef({ onFly, onReveal, onLanded });
+  callbacks.current = { onFly, onReveal, onLanded };
+  const { s: S, slot } = layout;
+
   useEffect(() => {
-    const fit = () => setHeight(poolHeight());
-    fit();
-    window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
-  }, []);
-  const readyRef = useRef(ready);
-  readyRef.current = ready;
-  useCells(
-    box,
-    () => (window.innerWidth < 640 ? 5 : 6),
-    (g, cols, rows, t, dt) => {
-      if (!calm) shown.current += (target.current - shown.current) * Math.min(1, dt * 4);
-      const level = readyRef.current ? Math.max(shown.current, 0.999) : shown.current;
-      const base = 13;
-      const rise = base + level * (rows - base - 3);
-      g.clearRect(0, 0, cols, rows);
-      for (let x = 0; x < cols; x++) {
-        // (Two slow swells, and a ripple that runs out from the planter's falls at the middle.)
-        const swell = calm
-          ? 0
-          : Math.sin(x * 0.31 + t * 1.5) * 0.8 +
-            Math.sin(x * 0.11 - t * 0.8) * 1.2 +
-            Math.sin(Math.abs(x - cols / 2) * 0.5 - t * 3) * 0.6 * Math.min(1, level * 4);
-        const top = Math.max(0, Math.round(rows - rise + swell));
-        g.fillStyle = SHEEN;
-        g.fillRect(x, top, 1, 1);
-        g.fillStyle = OIL;
-        g.fillRect(x, top + 1, 1, rows - top);
+    const el = paper.current;
+    const slotEl = slotRef.current;
+    const outer = box.current;
+    const digits = count.current;
+    if (!el || !slotEl || !outer || !digits) return;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const k = S * dpr;
+    el.width = Math.round((W + MX * 2) * k);
+    el.height = Math.round((H + MY * 2) * k);
+    const g = el.getContext('2d') as CanvasRenderingContext2D;
+    const { fonts, loaded } = ticketFonts();
+    // The whole ticket on one layer, and its print on another (for the glow at the head).
+    const make = (what: 'both' | 'print' | 'scrawl') => {
+      const c = document.createElement('canvas');
+      c.width = el.width;
+      c.height = el.height;
+      const x = c.getContext('2d') as CanvasRenderingContext2D;
+      x.scale(k, k);
+      x.translate(MX, MY);
+      // (The marker's the last line, on a layer of its own: it burns in at the end.)
+      if (what === 'scrawl') drawScrawl(x, fonts);
+      else {
+        drawTicket(x, 'body', fonts, k, what, false);
+        drawTicket(x, 'stub', fonts, k, what, false);
       }
-      const text = String(Math.round(Math.min(1, level) * 100));
-      pixelText(g, text, (cols - text.length * GLYPH_W + 1) / 2, rows - 10, `rgb(${PLASTER.join(',')})`);
-      return true;
-    }
-  );
-  return (
-    <canvas
-      ref={box}
-      className={cn(
-        'absolute right-0 bottom-0 left-0 w-full [image-rendering:pixelated]',
-        !calm && 'transition-transform duration-700 ease-in',
-        ready && !calm && 'translate-y-full'
-      )}
-      style={{ height }}
-    />
-  );
-}
+      return c;
+    };
+    let whole = make('both');
+    let ink = make('print');
+    let scrawl = make('scrawl');
+    loaded.then(() => {
+      whole = make('both');
+      ink = make('print');
+      scrawl = make('scrawl');
+    });
+    const dg = digits.getContext('2d') as CanvasRenderingContext2D;
+    let shown = 0;
+    let fed = 0;
+    let phase: 'feed' | 'burn' | 'fly' | 'done' = 'feed';
+    let phaseAt = 0;
+    let lastDigits = '';
+    let flicker = 0;
+    let last = performance.now();
+    let raf = 0;
+    let live = true;
 
-/** Every cell's turn in the sweep: from the bottom left first, ragged (components/ticket.tsx's, and the scene's). */
-const order = (x: number, y: number, cols: number, rows: number) => 0.55 * hash(x, y) + 0.45 * ((x / cols + (1 - y / rows)) / 2);
-
-function Sweep({ progress, ready, calm, onGone }: { progress: number; ready: boolean; calm: boolean; onGone: () => void }) {
-  const box = useRef<HTMLCanvasElement>(null);
-  const { target, shown } = useShown(progress, calm);
-  const clearing = useRef(0);
-  const readyRef = useRef(ready);
-  readyRef.current = ready;
-  const gone = useRef(false);
-  const image = useRef<{ w: number; h: number; data: ImageData; order: Float32Array } | null>(null);
-  useCells(
-    box,
-    () => (window.innerWidth < 640 ? 6 : 7),
-    (g, cols, rows, _t, dt) => {
-      if (!calm) shown.current += (target.current - shown.current) * Math.min(1, dt * 4);
-      // The pixels have taken the whole page before they clear off the hero: the loader's not done till then.
-      const covered = shown.current > 0.995;
-      if (readyRef.current && covered) clearing.current = Math.min(1.05, clearing.current + dt / (calm ? 0.01 : 0.7));
-      let im = image.current;
-      if (!im || im.w !== cols || im.h !== rows) {
-        const o = new Float32Array(cols * rows);
-        for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) o[y * cols + x] = order(x, y, cols, rows);
-        im = image.current = { w: cols, h: rows, data: g.createImageData(cols, rows), order: o };
+    const fly = () => {
+      callbacks.current.onFly();
+      if (calm) {
+        // (No flight for those who'd rather not: the ticket fades out as the page's own fades in, where it sits.)
+        phase = 'done';
+        callbacks.current.onReveal();
+        slotEl.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' });
+        outer.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 300, fill: 'forwards' }).onfinish = () => callbacks.current.onLanded();
+        return;
       }
-      const px = im.data.data;
-      const reach = Math.min(1, shown.current) * 1.04;
-      const clear = clearing.current;
-      for (let i = 0; i < im.order.length; i++) {
-        const o = im.order[i];
-        const k = i * 4;
-        if (o >= reach || o < clear) {
-          px[k + 3] = 0;
-          continue;
+      // To where the page's own ticket is (hidden till we land): its centre, its size, its slight askew.
+      const real = document.querySelector('[data-ticket]')?.getBoundingClientRect();
+      const ui = window.innerWidth < 640 ? 0.72 : 1;
+      const rect = outer.getBoundingClientRect();
+      const left = real ? real.left : window.innerWidth - (W + PAD * 2) * ui + (PAD - 32) * ui;
+      const top = real ? real.top : (44 - PAD) * ui;
+      const width = real ? real.width : (W + PAD * 2) * ui;
+      const f = width / (W + PAD * 2);
+      const tx = left + (PAD + W / 2) * f - (rect.left + rect.width / 2);
+      const ty = top + (PAD + H / 2) * f - (rect.top + rect.height / 2);
+      callbacks.current.onFly();
+      slotEl.animate(
+        [
+          { transform: 'translateY(0)', opacity: 1 },
+          { transform: 'translateY(46px)', opacity: 0 },
+        ],
+        { duration: 420, easing: 'ease-in', fill: 'forwards' }
+      );
+      const flight = outer.animate(
+        [{ transform: 'translate(0, 0) rotate(0) scale(1)' }, { transform: `translate(${tx}px, ${ty}px) rotate(-0.1rad) scale(${(W * f) / (W * S)})` }],
+        { duration: FLIGHT * 1000, easing: 'cubic-bezier(0.65, 0, 0.2, 1)', fill: 'forwards' }
+      );
+      flight.onfinish = () => {
+        phase = 'done';
+        callbacks.current.onReveal();
+        callbacks.current.onLanded();
+      };
+    };
+
+    const tick = (now: number) => {
+      raf = requestAnimationFrame(tick);
+      if (!live) return;
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      const { target, ready: isReady } = run.current;
+      if (phase === 'feed') {
+        shown = calm ? target : shown + (target - shown) * Math.min(1, dt * 4);
+        const want = isReady && shown > 0.995 ? 1 : calm ? shown : Math.floor(Math.min(1, shown) * STEPS) / STEPS;
+        fed = calm ? want : fed + (want - fed) * Math.min(1, dt * 18);
+        if (want === 1 && fed > 0.998) {
+          fed = 1;
+          phase = calm ? 'fly' : 'burn';
+          phaseAt = now;
+          if (phase === 'burn') outer.animate(STAMP, { duration: BURN * 1000, easing: 'ease-out' });
+          else fly();
         }
-        // The edge of each wave takes a little phosphor on its way.
-        const edge = (o > reach - 0.03 && reach < 1) || (o < clear + 0.03 && clear > 0);
-        const lit = edge && hash(i, 3) > 0.55;
-        px[k] = lit ? PHOSPHOR[0] : 11;
-        px[k + 1] = lit ? PHOSPHOR[1] : 11;
-        px[k + 2] = lit ? PHOSPHOR[2] : 13;
-        px[k + 3] = 255;
+      } else if (phase === 'burn' && now - phaseAt > BURN * 1000) {
+        phase = 'fly';
+        fly();
       }
-      g.putImageData(im.data, 0, 0);
-      if (clear >= 1.04 && !gone.current) {
-        gone.current = true;
-        onGone();
+      const v = fed * H;
+      g.clearRect(0, 0, el.width, el.height);
+      // The paper, from its leading edge, up out of the slot.
+      g.drawImage(whole, 0, 0, el.width, (MY + v) * k, 0, (H - v) * k, el.width, (MY + v) * k);
+      // The head's own green, at the working edge; all of it for a beat at the end.
+      const burn = phase === 'burn' ? 1 - (now - phaseAt) / (BURN * 1000) : 0;
+      const strip = phase === 'feed' ? Math.min(v, FRESH) : H;
+      if (v > 0 && !calm) {
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        g.shadowColor = `rgb(${PHOSPHOR.join(',')})`;
+        g.shadowBlur = 7 * dpr;
+        g.globalAlpha = phase === 'feed' ? 0.55 + 0.35 * Math.random() : Math.max(0, burn);
+        for (let i = 0; i < 2; i++) g.drawImage(ink, 0, (MY + v - strip) * k, el.width, strip * k, 0, (MY + H - strip) * k, el.width, strip * k);
+        g.restore();
       }
-      return true;
-    }
+      // The marker, burning in left to right once the paper's all out.
+      if (phase !== 'feed') {
+        const t = phase === 'burn' ? Math.min(1, (now - phaseAt) / (BURN * 1000)) : 1;
+        g.save();
+        g.beginPath();
+        g.rect(0, 0, (MX + W * t) * k, el.height);
+        g.clip();
+        g.drawImage(scrawl, 0, 0);
+        if (phase === 'burn' && !calm) {
+          g.globalCompositeOperation = 'lighter';
+          g.shadowColor = `rgb(${PHOSPHOR.join(',')})`;
+          g.shadowBlur = 10 * dpr;
+          g.drawImage(scrawl, 0, 0);
+        }
+        g.restore();
+      }
+      // The number: what's done, in tenths of a thousandth; its last digit never quite settles while it waits.
+      const n = phase === 'feed' ? Math.min(9999, Math.floor(shown * 9999)) : 9999;
+      flicker = (now / 90) | 0;
+      const text = `${String(n).padStart(4, '0').slice(0, 3)}${phase === 'feed' && !calm && shown < 0.995 ? flicker % 10 : String(n % 10)}`;
+      if (text !== lastDigits) {
+        lastDigits = text;
+        dg.clearRect(0, 0, digits.width, digits.height);
+        pixelText(dg, text, 0, 0, `rgb(${PHOSPHOR.join(',')})`);
+      }
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      live = false;
+      cancelAnimationFrame(raf);
+    };
+  }, [S, calm]);
+
+  const w = (W + MX * 2) * S;
+  const h = (H + MY * 2) * S;
+  const bar = (W + 56) * S;
+  return (
+    <>
+      <div ref={box} className="pointer-events-none fixed z-30" style={{ width: w, height: h, left: '50%', marginLeft: -w / 2, top: slot - (MY + H) * S }}>
+        <canvas ref={paper} className={cn('block h-full w-full', !calm && 'feed-judder')} />
+      </div>
+      <div
+        ref={slotRef}
+        className="loading-slot pointer-events-none fixed z-30 flex items-center justify-between bg-[#0c0f0d] px-3"
+        style={{ width: bar, left: '50%', marginLeft: -bar / 2, top: slot - 3, height: 22 }}
+      >
+        <span className={cn('relative block h-[4px] flex-1', !calm && 'feed-scan')} aria-hidden>
+          <span className="absolute top-0 left-0 h-full w-7 bg-[#80ff70] shadow-[0_0_10px_#80ff70]" />
+        </span>
+        <canvas ref={count} width={GLYPH_W * 4} height={8} className="ml-3 h-4 [image-rendering:pixelated]" style={{ width: GLYPH_W * 4 * 2 }} />
+      </div>
+    </>
   );
-  return <canvas ref={box} className="absolute inset-0 h-full w-full [image-rendering:pixelated]" />;
 }
 
-/** What shows until the journey's in. `progress` 0 to 100, real; `ready` once it is. */
-export function LoadingScreen({ look, progress, ready }: { look: LoadingLook; progress: number; ready: boolean }) {
+/** What shows until the journey's in. `progress` 0 to 100, real; `ready` once it is; `onLanded` when the ticket's reached its place. */
+export function LoadingScreen({ progress, ready, onLanded }: { progress: number; ready: boolean; onLanded: () => void }) {
   const calm = useCalm();
-  const [done, setDone] = useState(false);
-  // The sweep's the one that hands over itself, by clearing; the others fade.
-  const fades = look !== 'c';
+  const layout = useLayout();
+  const [flying, setFlying] = useState(false);
+  const [landed, setLanded] = useState(false);
+  const reveal = useRef(onLanded);
+  reveal.current = onLanded;
+  const land = useCallback(() => {
+    setLanded(true);
+    reveal.current();
+  }, []);
+  // If the flight never finishes (a hidden tab), land anyway.
+  useEffect(() => {
+    if (!ready) return;
+    const id = window.setTimeout(land, 8000);
+    return () => clearTimeout(id);
+  }, [ready, land]);
   return (
-    <div
-      data-loading={look}
-      data-ready={ready}
-      role="progressbar"
-      aria-label="Loading"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(progress)}
-      aria-hidden={ready && (fades || done)}
-      className={cn(
-        'pointer-events-none fixed inset-0 z-20 overflow-hidden transition-opacity ease-out',
-        calm ? 'duration-200' : 'duration-700',
-        look === 'c' ? (ready && done ? 'opacity-0' : '') : ready && 'opacity-0',
-        // (The sweep's black covers the page by then, so the plaster underneath can go at once; the hero shows through as it clears.)
-        look === 'c' && ready && !calm && 'bg-transparent',
-        !(look === 'c' && ready) && 'bg-plaster'
+    <>
+      <div
+        role="progressbar"
+        aria-label="Loading"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(progress)}
+        aria-hidden={flying}
+        data-loading
+        data-ready={ready}
+        className={cn(
+          'pointer-events-none fixed inset-0 z-20 overflow-hidden bg-plaster transition-opacity ease-out',
+          calm ? 'duration-300' : 'duration-[800ms]',
+          flying && 'opacity-0'
+        )}
+      >
+        <Still />
+      </div>
+      {!landed && layout.known && (
+        <Printer
+          progress={progress}
+          ready={ready}
+          calm={calm}
+          layout={layout}
+          onFly={() => setFlying(true)}
+          onReveal={() => reveal.current()}
+          onLanded={() => setLanded(true)}
+        />
       )}
-      style={{ pointerEvents: ready && (fades || done) ? 'none' : 'auto' } as CSSProperties}
-    >
-      <Still show={!(look === 'c' && ready)} />
-      {look === 'a' && <Oil progress={progress} ready={ready} calm={calm} />}
-      {look === 'c' && <Sweep progress={progress} ready={ready} calm={calm} onGone={() => setDone(true)} />}
-    </div>
+    </>
   );
 }

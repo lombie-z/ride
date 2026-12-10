@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useState } from 'react';
 import { BossCredits } from '@/components/boss-credits';
 import { BossCueOverlay } from '@/components/boss-cue-overlay';
-import { LoadingScreen, useLoadingLook } from '@/components/loading-screen';
+import { LoadingScreen } from '@/components/loading-screen';
 import { MemoryOverlay } from '@/components/memory-overlay';
 import { RhythmOverlay } from '@/components/rhythm-overlay';
 import { RideButton } from '@/components/ride-button';
@@ -16,7 +16,7 @@ import { TraceOverlay } from '@/components/trace-overlay';
 const JourneyCanvas = dynamic(() => import('@/components/three/journey-canvas'), { ssr: false });
 
 export function Journey() {
-  const look = useLoadingLook();
+  const [landed, setLanded] = useState(false);
   const [ready, setReady] = useState(false);
   const [progress, setProgress] = useState(0);
   const onReady = useCallback(() => setReady(true), []);
@@ -31,7 +31,7 @@ export function Journey() {
     <>
       <JourneyCanvas onReady={onReady} onProgress={onProgress} />
       {ready && <SmoothScroll />}
-      {look === 'b' ? <Ticket printing={ready ? 1 : progress / 100} /> : ready && <Ticket />}
+      {ready && <Ticket hidden={!landed} />}
       {ready && <RhythmOverlay />}
       {ready && <TraceOverlay />}
       {ready && <MemoryOverlay />}
@@ -39,7 +39,7 @@ export function Journey() {
       {ready && <BossCredits />}
       {ready && <RideButton />}
       {/* Loading: the hero's still and how far it's got (components/loading-screen.tsx); it lifts once the model is in and its shaders are ready. */}
-      <LoadingScreen look={look} progress={progress} ready={ready} />
+      <LoadingScreen progress={progress} ready={ready} onLanded={() => setLanded(true)} />
     </>
   );
 }
