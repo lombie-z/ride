@@ -3,7 +3,7 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { AdditiveBlending, BufferAttribute, BufferGeometry, DynamicDrawUsage, Mesh, type PerspectiveCamera, ShaderMaterial, Vector3 } from 'three';
-import { isLightDevice, smoothstep } from '@/lib/journey';
+import { devFlag, isLightDevice, smoothstep } from '@/lib/journey';
 import { CRUISE, ride, road } from '@/lib/ride';
 import { SPARK, shedSpark, spark, sparkReady } from '@/lib/spark';
 import { type Branch, DECK_Y, FLYOVERS, flyoverY, HALF, hash, type Over, TILE, tileAt } from '@/lib/street';
@@ -18,6 +18,8 @@ import { AT } from './bike';
 // goes on ahead (a hang as it leaves); drawn here too, as ribbons of the same mesh, flying to the boost button's pod.
 
 const STARTS_AFTER = 8; // s of riding before the first of them
+// (Dev: `?noriders` leaves them out, to see the sparks' ring fill itself with nobody to shed one: art/qc/spark.py.)
+const NONE = devFlag('noriders');
 const SEGMENTS = 7;
 const VERTS = (SEGMENTS + 1) * 2 + 4;
 const INDICES = SEGMENTS * 6 + 6;
@@ -384,7 +386,7 @@ export function StreetRiders() {
       const jump = Math.abs(tile - state.lastTile) > 2;
       state.lastTile = tile;
       // (Not once the road ahead's been handed to the chrome city, not on a dev jump down the road.)
-      if (ride.mounted && drive.time > STARTS_AFTER && !tr.placed && !jump) onTile(tile, at);
+      if (ride.mounted && drive.time > STARTS_AFTER && !tr.placed && !jump && !NONE) onTile(tile, at);
     }
 
     const cam = camera as PerspectiveCamera;

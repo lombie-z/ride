@@ -77,14 +77,14 @@ class Bot:
         return s.st()
 
 
-def ride(p, tapping, touch, label):
+def ride(p, tapping, touch, label, query=''):
     """Rides till the chrome city's placed (or `--max` seconds of riding). Returns what happened."""
     ctx = open_context(p, 390 if touch else 1280, 844 if touch else 720, touch=touch, dpr=1 if not touch else None)
     page = ctx.pages[0]
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)[:300]))
     page.on('console', lambda m: errors.append(m.text[:300]) if m.type == 'error' else None)
-    page.goto(f'http://localhost:{A.port}/', wait_until='domcontentloaded', timeout=180000)
+    page.goto(f'http://localhost:{A.port}/{query}', wait_until='domcontentloaded', timeout=180000)
     if not touch: page.mouse.move(640, 300)
     page.wait_for_function('() => window.__ride && window.__ride.spark', timeout=180000)
     b = Bot(ctx, page, touch)
@@ -128,6 +128,51 @@ def ride(p, tapping, touch, label):
     return out
 
 
+def again(p, after_launch):
+    """Rides a while (or till the launch), gets off, gets on again: the ring's empty, and the chrome city still comes (or is there)."""
+    ctx = open_context(p, 1280, 720, dpr=1)
+    page = ctx.pages[0]
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)[:300]))
+    page.goto(f'http://localhost:{A.port}/', wait_until='domcontentloaded', timeout=180000)
+    page.mouse.move(640, 300)
+    page.wait_for_function('() => window.__ride && window.__ride.spark', timeout=180000)
+    b = Bot(ctx, page, False)
+    st = b.get_on(); t0 = time.time()
+    while time.time() - t0 < 120:
+        st = b.st()
+        if (st['placed'] if after_launch else st['lit'] >= 3): break
+        time.sleep(.1)
+    if after_launch: time.sleep(4)
+    first = b.st()
+    icon = page.get_by_role('button', name='Get off the bike'); box = icon.bounding_box()
+    x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+    page.mouse.click(x, y); time.sleep(.4)
+    ask = page.get_by_text('GET OFF?'); b2 = ask.bounding_box() if ask.count() else None
+    if b2: page.mouse.click(b2['x'] + b2['width'] / 2, b2['y'] + b2['height'] / 2)
+    t0 = time.time()
+    while time.time() - t0 < 20 and b.st()['mounted']: time.sleep(.2)
+    time.sleep(4)
+    off = b.st()
+    # (On again: the pill, once it's shown, then once more to ride.)
+    t0 = time.time()
+    while time.time() - t0 < 60:
+        st = b.st()
+        if st['mounted'] and st['mount'] > .95: break
+        if st['scr']['shown'] and not st['mounted']: b.tap(st['scr']['x'], st['scr']['y']); time.sleep(1.5)
+        time.sleep(.2)
+    st = b.st()
+    if not st['cruise']: b.tap(st['scr']['x'], st['scr']['y'])
+    time.sleep(1)
+    on = b.st(); placed_at = None; t0 = time.time()
+    while time.time() - t0 < A.max:
+        st = b.st()
+        if st['placed']: placed_at = round(st['time'], 1); break
+        time.sleep(.1)
+    close_context(ctx)
+    return dict(first=first, off=off, on=on, placed_at=placed_at, last=st, errors=errors)
+
+
 def show(o):
     print(f"  ring: {o['lit_at']}")
     print(f"  full at {o['full_at']} s, launched {o['launched_at']} s, chrome city placed {o['placed_at']} s of riding; ghost's tap shown at {o['teach_at']} s, taught {o['taught_at']} s; boost peak {o['boost_max']:.1f}; paused frames {o['paused']}; errors {o['errors'][:3]}")
@@ -157,6 +202,18 @@ def main():
           check('(d) placed not before 30 s', d['placed_at'] is not None and d['placed_at'] >= 30, d['placed_at'])
           if a and a['placed_at'] and d['placed_at']: check('(d) sooner than never tapping', d['placed_at'] < a['placed_at'] - 3, f"{d['placed_at']} vs {a['placed_at']}")
           check('(d) taps catch and do not pause', d['caught'] > 0 and all(t['cruise'] for t in d['taps']) and d['paused'] == 0, f"{d['caught']} caught, {d['paused']} paused frames")
+      if 'f' in cases:
+          f = ride(p, False, False, 'no riders at all (?noriders): the ceiling', '?noriders'); show(f)
+          check('(f) with no riders the ring fills itself at the ceiling and the chrome city is placed', f['placed'] and f['placed_at'] is not None and 55 <= f['placed_at'] <= 60, f['placed_at'])
+          check('(f) no errors', not f['errors'], f['errors'][:3])
+      for case, late in (('g', False), ('h', True)):
+          if case not in cases: continue
+          g = again(p, late)
+          brief = lambda o: {k: o[k] for k in ('mounted', 'time', 'lit', 'pending', 'launched', 'released', 'placed', 'zone', 'on')}
+          print('  rode:', brief(g['first'])); print('  off: ', brief(g['off'])); print('  on:  ', brief(g['on'])); print('  placed at', g['placed_at'], 'last', brief(g['last']), flush=True)
+          check(f'({case}) off the bike the ring is empty', not g['off']['mounted'] and g['off']['lit'] == 0 and not g['off']['launched'] and not g['off']['released'], '')
+          check(f'({case}) the second ride gets its chrome city', g['placed_at'] is not None, g['placed_at'])
+          check(f'({case}) no errors', not g['errors'], g['errors'][:3])
       if 'e' in cases:
           ctx = open_context(p, 1280, 720, dpr=1); page = ctx.pages[0]
           page.goto(f'http://localhost:{A.port}/?at=chrome&s=100', wait_until='domcontentloaded', timeout=180000)
