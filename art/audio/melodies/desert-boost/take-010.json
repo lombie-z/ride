@@ -1,0 +1,47 @@
+{
+  "take": 10,
+  "context": "desert:boost",
+  "zone": "desert",
+  "times": 1,
+  "frames": 645120,
+  "when": "2026-12-11T12:02:09",
+  "name": "",
+  "gain": 1.0,
+  "kept": true,
+  "nudge_ms": 0.0,
+  "wrap": "fold",
+  "file": "take-010.wav",
+  "raw": {
+    "file": "take-010.raw.wav",
+    "frames": 787812,
+    "loop_start": 80640,
+    "latency_in_s": 0.03,
+    "latency_out_s": 0.059416666666666666,
+    "latency_frames": 4292,
+    "dac_minus_adc_frames": 4320.0,
+    "frames_delivered": 787896,
+    "frames_expected": 787884.8,
+    "frames_short": false,
+    "status_flags": 0,
+    "block": 1412,
+    "input": "Scarlett 18i16 4th Gen",
+    "picks": [
+      7,
+      8
+    ],
+    "output": "Scarlett 18i16 4th Gen",
+    "same_clock": true,
+    "stopped_early": true
+  },
+  "cut_start": 84932,
+  "tail_s": 1.203,
+  "lead_s": 0.24,
+  "peak_db": -13.72,
+  "true_peak_db": -13.7,
+  "lufs": -23.3,
+  "seam_db": -0.66,
+  "flags": [
+    "tail"
+  ],
+  "cut_when": "2026-12-11T12:02:10"
+}

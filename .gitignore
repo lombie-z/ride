@@ -73,6 +73,7 @@ art/qc/*.log
 # The booth (art/audio/booth): its decoded loops and encode work, and this machine's nudge and output
 art/audio/booth/.cache/
 art/audio/booth/config.json
-# The booth's raw two-pass recordings and discarded takes: large, and they stay on disk beside the takes
-art/audio/melodies/**/*.raw.wav
+# The booth's recordings (each take's WAV and its raw two passes) and discarded takes: large, and they stay on disk, as the
+# stems do (art/audio/hydrasynth/.gitignore). Each take's notes (its .json) and what's sent to the game are kept.
+art/audio/melodies/**/*.wav
 art/audio/melodies/discarded/

@@ -1,5 +1,126 @@
 {
   "version": 1,
   "sampleRate": 48000,
-  "layers": []
+  "layers": [
+    {
+      "id": "chrome-boost-1",
+      "context": "chrome:boost",
+      "zone": "chrome",
+      "file": "layers/chrome-boost-1",
+      "frames": 3880421,
+      "times": 4,
+      "gain": 0.8414,
+      "name": "Boost lead"
+    },
+    {
+      "id": "chrome-boost-2",
+      "context": "chrome:boost",
+      "zone": "chrome",
+      "file": "layers/chrome-boost-2",
+      "frames": 3880421,
+      "times": 4,
+      "gain": 1.0,
+      "name": ""
+    },
+    {
+      "id": "hive-boost-2",
+      "context": "hive:boost",
+      "zone": "hive",
+      "file": "layers/hive-boost-2",
+      "frames": 837818,
+      "times": 1,
+      "gain": 1.0,
+      "name": ""
+    },
+    {
+      "id": "desert-boost-9",
+      "context": "desert:boost",
+      "zone": "desert",
+      "file": "layers/desert-boost-9",
+      "frames": 645120,
+      "times": 1,
+      "gain": 1.0,
+      "name": ""
+    },
+    {
+      "id": "desert-boost-10",
+      "context": "desert:boost",
+      "zone": "desert",
+      "file": "layers/desert-boost-10",
+      "frames": 645120,
+      "times": 1,
+      "gain": 1.0,
+      "name": ""
+    },
+    {
+      "id": "core-boost-1",
+      "context": "core:boost",
+      "zone": "core",
+      "file": "layers/core-boost-1",
+      "frames": 658286,
+      "times": 1,
+      "gain": 1.4125,
+      "name": ""
+    },
+    {
+      "id": "core-boost-3",
+      "context": "core:boost",
+      "zone": "core",
+      "file": "layers/core-boost-3",
+      "frames": 658286,
+      "times": 1,
+      "gain": 1.0,
+      "name": ""
+    },
+    {
+      "id": "core-lab-1",
+      "context": "core:lab",
+      "zone": "core",
+      "file": "layers/core-lab-1",
+      "frames": 658286,
+      "times": 1,
+      "gain": 1.0,
+      "name": ""
+    },
+    {
+      "id": "door-1",
+      "context": "door",
+      "zone": "core",
+      "file": "layers/door-1",
+      "frames": 658286,
+      "times": 1,
+      "gain": 1.0,
+      "name": ""
+    },
+    {
+      "id": "boss-run-3",
+      "context": "boss:run",
+      "zone": "core",
+      "file": "layers/boss-run-3",
+      "frames": 658286,
+      "times": 1,
+      "gain": 1.0,
+      "name": ""
+    },
+    {
+      "id": "boss-one-1",
+      "context": "boss:one",
+      "zone": "core",
+      "file": "layers/boss-one-1",
+      "frames": 658286,
+      "times": 1,
+      "gain": 1.4962,
+      "name": ""
+    },
+    {
+      "id": "boss-one-2",
+      "context": "boss:one",
+      "zone": "core",
+      "file": "layers/boss-one-2",
+      "frames": 658286,
+      "times": 1,
+      "gain": 1.122,
+      "name": ""
+    }
+  ]
 }
