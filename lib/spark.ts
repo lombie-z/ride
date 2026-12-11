@@ -34,7 +34,8 @@ export const SPARK = {
   tapRadius: 44,
   /** Never launched before this many seconds of riding (the old timer's MORPH_AFTER), nor, once there, before the ring's full; it fills itself by the ceiling. */
   floor: MORPH_AFTER,
-  ceiling: 55,
+  // (The old timer's 48: a phone has half the riders, and with no taps its ring was still short at 55. Nobody waits longer than they did.)
+  ceiling: 47,
   /** The launch: the bike's boost (m/s over cruising, drive.boost's cap) held this long (s), then left to ebb. */
   launchBoost: 16,
   launchHold: 1.4,

@@ -1,5 +1,5 @@
 """The green city's sparks (lib/spark.ts), played with real input: get on, ride, and see when the ring fills and the chrome city is placed.
-(a) never tapping: placed between 30 and 56 s of riding. (b) tapping each rider as it comes near: placed sooner than (a), not before 30 s.
+(a) never tapping: placed between 30 and 50 s of riding. (b) tapping each rider as it comes near: placed sooner than (a), not before 30 s.
 (c) a tap that catches doesn't pause the ride (the pill's under some of them) nor leave a click for it. (d) the same on a phone-sized touch screen.
 (e) `?at=chrome`: no ring, the pod as before. Prints PASS or FAIL for each, and the timeline of the ring.
 usage: python3.14 spark.py [--port 3004] [--cases a,b,d,e] [--max 120]"""
@@ -10,6 +10,7 @@ from browser import close_context, open_context
 ap = argparse.ArgumentParser()
 ap.add_argument('--port', type=int, default=3004)
 ap.add_argument('--cases', default='a,b,d,e')
+ap.add_argument('--webkit', action='store_true', help="Safari's engine (desktop cases only: its touches are Chrome's)")
 ap.add_argument('--max', type=float, default=120, help='most seconds of riding to wait for the chrome city')
 A, _ = ap.parse_known_args()
 fails = 0
@@ -79,7 +80,7 @@ class Bot:
 
 def ride(p, tapping, touch, label, query=''):
     """Rides till the chrome city's placed (or `--max` seconds of riding). Returns what happened."""
-    ctx = open_context(p, 390 if touch else 1280, 844 if touch else 720, touch=touch, dpr=1 if not touch else None)
+    ctx = open_context(p, 390 if touch else 1280, 844 if touch else 720, touch=touch, dpr=1 if not touch else None, engine='webkit' if A.webkit else 'chrome')
     page = ctx.pages[0]
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)[:300]))
@@ -186,7 +187,7 @@ def main():
       if 'a' in cases:
           a = ride(p, False, False, 'a: desktop, never tapping')
           print(a['label']); show(a)
-          check('(a) placed in the window with no taps', a['placed_at'] is not None and 30 <= a['placed_at'] <= 56, a['placed_at'])
+          check('(a) placed in the window with no taps', a['placed_at'] is not None and 30 <= a["placed_at"] <= 50, a['placed_at'])
           check('(a) the ring filled by itself', a['full_at'] is not None, a['full_at'])
           check('(a) no errors', not a['errors'], a['errors'][:2])
       if 'b' in cases:
@@ -204,7 +205,7 @@ def main():
           check('(d) taps catch and do not pause', d['caught'] > 0 and all(t['cruise'] for t in d['taps']) and d['paused'] == 0, f"{d['caught']} caught, {d['paused']} paused frames")
       if 'f' in cases:
           f = ride(p, False, False, 'no riders at all (?noriders): the ceiling', '?noriders'); show(f)
-          check('(f) with no riders the ring fills itself at the ceiling and the chrome city is placed', f['placed'] and f['placed_at'] is not None and 55 <= f['placed_at'] <= 60, f['placed_at'])
+          check('(f) with no riders the ring fills itself at the ceiling and the chrome city is placed', f['placed'] and f['placed_at'] is not None and 47 <= f['placed_at'] <= 51, f['placed_at'])
           check('(f) no errors', not f['errors'], f['errors'][:3])
       for case, late in (('g', False), ('h', True)):
           if case not in cases: continue
@@ -214,6 +215,10 @@ def main():
           check(f'({case}) off the bike the ring is empty', not g['off']['mounted'] and g['off']['lit'] == 0 and not g['off']['launched'] and not g['off']['released'], '')
           check(f'({case}) the second ride gets its chrome city', g['placed_at'] is not None, g['placed_at'])
           check(f'({case}) no errors', not g['errors'], g['errors'][:3])
+      if 'p' in cases:
+          q = ride(p, False, True, 'phone, never tapping'); show(q)
+          check('(p) on a phone with no taps the chrome city is placed in the window', q['placed'] and 30 <= q['placed_at'] <= 50, q['placed_at'])
+          check('(p) no errors', not q['errors'], q['errors'][:3])
       if 'e' in cases:
           ctx = open_context(p, 1280, 720, dpr=1); page = ctx.pages[0]
           page.goto(f'http://localhost:{A.port}/?at=chrome&s=100', wait_until='domcontentloaded', timeout=180000)
