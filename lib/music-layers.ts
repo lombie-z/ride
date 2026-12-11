@@ -2,7 +2,7 @@ import { BOSS_PHASES, type BossPhase, boss } from './boss';
 import { ZONES } from './course';
 import { DOORS, doorState, doors } from './doors';
 import { memory } from './memory';
-import { musicContext, musicJoins, musicPresence, musicTape, musicVoice, TRACKS, type Voice } from './music';
+import { musicContext, musicJoins, musicShare, musicTape, musicVoice, TRACKS, type Voice } from './music';
 import { ride } from './ride';
 import { sections } from './sections';
 
@@ -298,7 +298,8 @@ export function updateLayers(dt: number) {
 
     // Its loop stopped, or begun again from the top: so is it.
     if (layer.source && (!voice.source || voice.run !== layer.run)) stop(layer);
-    const level = amount * layer.gain * (kind.join === 'voice' ? 1 : musicPresence(layer.zone));
+    // Its gain is against the master alone, as the recorder played it back (art/audio/booth): under its loop's gain, the loop's own level is taken back out.
+    const level = amount * layer.gain * (kind.join === 'voice' ? 1 / TRACKS[layer.zone].level : musicShare(layer.zone));
     if (!layer.source && voice.source && layer.buffer && (kind.held || level > 0.001)) start(ctx, layer, voice);
     if (!layer.source) continue;
     if (Math.abs(level - layer.level) > 0.001 || (level === 0 && layer.level !== 0)) {

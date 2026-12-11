@@ -194,10 +194,10 @@ export const musicTape = {
   },
 };
 
-/** A zone's piece as it's playing, and where it and the pieces beside it go; how much of it is up now (its share of the handover, at its level). */
+/** A zone's piece as it's playing, and where it and the pieces beside it go; how much of it is up now (its share of the handover, before its level). */
 export const musicVoice = (k: number): Voice | undefined => voices[k];
 export const musicJoins = () => (context ? joins : null);
-export const musicPresence = (k: number) => wanted[k] * TRACKS[k].level;
+export const musicShare = (k: number) => wanted[k];
 
 /** Where zone `k`'s piece is in its loop (s) at a time on the audio clock, now unless told; -1 while it isn't playing. */
 export function loopAt(k: number, time?: number) {
