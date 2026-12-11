@@ -157,6 +157,8 @@ class Rider:
         b = s.b; z = st['zh']; now = time.time()
         if not st['cruise'] or st['arrived'] or st['wash'] >= 0: return
         bs = st['boostS']
+        # (The button's the surge's from half way through the change, before the join: a tap there starts its lesson, which waits to be traced.)
+        if z == 0 and (st['trace']['a'] or st['trace']['teach'] or (st['placed'] and st['tt'] > .45)): z = 1
         if z == 0 and not bs['shown'] and now - s.featT > 9 and now - s.t_start > 15:
             s.featT = now; b.page.keyboard.press('ArrowUp') if not PHONE else None; log('green: no rocket button on the street (boostS.shown false); nudged with up arrow')
             return
