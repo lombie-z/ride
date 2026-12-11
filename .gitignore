@@ -77,3 +77,5 @@ art/audio/booth/config.json
 # stems do (art/audio/hydrasynth/.gitignore). Each take's notes (its .json) and what's sent to the game are kept.
 art/audio/melodies/**/*.wav
 art/audio/melodies/discarded/
+# The test set of music layers for ?layers=test: made by art/audio/layers_test.py
+/public/audio/layers/test/

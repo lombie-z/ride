@@ -53,7 +53,8 @@ components/boss-credits.tsx, lib/boss-ending.ts  # The ending's visor: the credi
 components/three/boss-hands.tsx, lib/boss-hands.ts, boss-flip.ts  # The held weapons in camera space (`bossHands.pose`, world-space flame and arc points); boss-flip.ts the flipbook pool for sparks, steam and dust
 lib/boss-cue.ts, components/boss-cue-overlay.tsx  # `bossCue('FIRE')`: a mechanic's one word, the first time, as the memory lock's band
 components/three/portal.tsx, lib/portal.ts  # The hive's holes: towers across its road (portal.glb), the fall through the dark with eyes, out of another
-lib/music.ts                          # The music: each zone's loop, crossfaded over the road, from the press that gets on the bike (public/audio)
+lib/music.ts                          # The music: each zone's loop, crossfaded over the road, from the press that gets on the bike (public/audio); its tape: one speed for every source, and where each loop is
+lib/music-layers.ts, music-probe.ts   # Recorded melodies over the loops (public/audio/layers/manifest.json, written by the recorder): locked to a zone's loop on the tape, faded by context (a boost, the lab, a door's lock, each part of the boss), its kinds in one table; the probe (dev) measures them against their loops from what's playing: `window.__music.layers`, `?layers=test` (art/audio/layers_test.py), art/qc/layers.py
 lib/journey.ts                        # Scroll progress, beats, shared per-frame state
 lib/ride.ts                           # Ride state, the chrome city's road helpers, muck, constants
 lib/course.ts                         # ZONES (green, chrome, hive, desert, core: city, bike, feature, speed) and the course
