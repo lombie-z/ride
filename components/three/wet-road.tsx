@@ -21,6 +21,7 @@ import {
   type Scene,
   ShaderMaterial,
   Vector3,
+  Vector4,
   type WebGLRenderer,
 } from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
@@ -30,6 +31,7 @@ import { devFlag, isLightDevice, journey, landingAt, NO_MIRROR_LAYER, pixelSize,
 import { ride, road as street, TRANSITION_LEAD, zoneRoad } from '@/lib/ride';
 import { sections } from '@/lib/sections';
 import { AT } from './bike';
+import { type CoverMask, coverMask } from './mirror-mask';
 
 // The freeway's wet surface (as FogDrog's lake): three's Reflector renders the mirrored view, and this shader breaks it
 // up the way rain on asphalt does: sharp in the puddles, smeared into long streaks toward the camera on the wet tarmac
@@ -48,12 +50,26 @@ export const RoadShader = {
     uLampOn: { value: 0 },
     // 0 the green city's wet asphalt, 1 the second city's road: a clean, unbroken mirror.
     uMirror: { value: 0 },
+    // (USE_FADE, the city roads' only: how far in from its edge each part of the mirror is let in, by vertex (aFade, 0 to 1),
+    // and for a plaza's floor by tMask over the box uMask (x, y, 1/w, 1/h); -1 marks the quad that carries that. The road's
+    // own quads give way to it inside the box.)
+    tMask: { value: null },
+    uMask: { value: new Vector4() },
   },
   vertexShader: /* glsl */ `
     uniform mat4 textureMatrix;
     varying vec4 vUv;
     varying vec3 vWorld;
+    #ifdef USE_FADE
+    attribute float aFade;
+    varying float vFade;
+    varying vec2 vPlane;
+    #endif
     void main() {
+      #ifdef USE_FADE
+      vFade = aFade;
+      vPlane = position.xy;
+      #endif
       vUv = textureMatrix * vec4(position, 1.0);
       vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
       gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
@@ -68,6 +84,12 @@ export const RoadShader = {
     uniform float uMirror;
     varying vec4 vUv;
     varying vec3 vWorld;
+    #ifdef USE_FADE
+    uniform sampler2D tMask;
+    uniform vec4 uMask;
+    varying float vFade;
+    varying vec2 vPlane;
+    #endif
     float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
     float vnoise(vec2 p) {
       vec2 i = floor(p), f = fract(p);
@@ -75,6 +97,14 @@ export const RoadShader = {
       return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
     }
     void main() {
+      float fade = 1.0;
+      #ifdef USE_FADE
+      vec2 q = (vPlane - uMask.xy) * uMask.zw;
+      bool inBox = q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0;
+      fade = vFade < -0.5 ? texture2D(tMask, q).r : (inBox ? 0.0 : vFade);
+      if (fade < 0.004) discard;
+      fade = smoothstep(0.0, 1.0, fade);
+      #endif
       vec2 p = vWorld.xz;
       // Puddles: low spots in a soft noise field.
       float field = vnoise(p * 0.35) * 0.65 + vnoise(p * 1.3) * 0.35;
@@ -133,7 +163,7 @@ export const RoadShader = {
         float pool = exp(-pow(side / (0.4 + along * 0.32), 2.0)) * smoothstep(1.0, 5.0, along) * exp(-along / 22.0);
         col += vec3(0.75, 0.9, 0.7) * pool * uLampOn * mix(0.25, 0.6, puddle);
       }
-      gl_FragColor = vec4(col, 1.0);
+      gl_FragColor = vec4(col, fade);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
@@ -360,28 +390,40 @@ export function RideMirror() {
 }
 
 /**
+ * Where a city's road meets a floor that isn't its own (the plaza's), the shape of what lies on the road's plane there:
+ * flat x, y pairs, three to a triangle, in the mirror's plane (zone-city.tsx reads them off the glb as it loads).
+ */
+export const mirrorFloors = new Map<number, number[]>();
+/** The road's mirror gives way over this width at its edges (and the plaza's at its rim), from nothing at the edge. */
+const EDGE = { half: 5.9, feather: 1.4 };
+
+/**
  * A city's road as a mirror, all the way along its weave and on out: a ribbon on its centreline (flat, so one
  * reflection serves it all), in the city's own frame (a child of its group). The chrome city's a pure mirror, as the
- * ride's road has become by then; the hive's polished stone, less of one (`strength`).
+ * ride's road has become by then; the core's less of one (`strength`). Its edges fade into the floor beneath, and where
+ * the road comes into a plaza the mirror spreads over the plaza's floor, fading out at its rim.
  */
 export function CityRoadMirror({ k, strength }: { k: number; strength: number }) {
   const mirror = useMemo(() => {
     const leg = course.legs[k];
     const into = zoneRoad(k);
-    const half = 5.3;
+    const { half, feather } = EDGE;
     const positions: number[] = [];
+    const fades: number[] = [];
     const index: number[] = [];
     const breaks: number[] = [];
     let hallIndex = 0;
+    const across = [half, half - feather, -(half - feather), -half];
     const lay = (p: { x: number; y: number; heading: number }) => {
       // (In the mirror's own plane, x and y; laid flat by turning it -90° about x, so its y is the road's local y.)
       const nx = -Math.sin(p.heading);
       const ny = Math.cos(p.heading);
-      const n = positions.length / 6;
-      positions.push(p.x + nx * half, p.y + ny * half, 0, p.x - nx * half, p.y - ny * half, 0);
+      const n = positions.length / 12;
+      for (const d of across) positions.push(p.x + nx * d, p.y + ny * d, 0);
+      fades.push(0, 1, 1, 0);
       if (n > 0 && !breaks.includes(n)) {
-        const a = 2 * (n - 1);
-        index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        const a = 4 * (n - 1);
+        for (let j = 0; j < 3; j++) index.push(a + j, a + j + 1, a + j + 4, a + j + 1, a + j + 5, a + j + 4);
       }
     };
     // (The core's starts past its gate tunnel, on the dusty road: the wet begins in the lab.)
@@ -394,7 +436,7 @@ export function CityRoadMirror({ k, strength }: { k: number; strength: number })
         // (The ribbon's cut there: no quad joins its two ends.)
         if (!skipped) {
           skipped = true;
-          breaks.push(positions.length / 6);
+          breaks.push(positions.length / 12);
           hallIndex = index.length;
         }
         continue;
@@ -403,8 +445,36 @@ export function CityRoadMirror({ k, strength }: { k: number; strength: number })
     }
     lay(pathAt(into, into.length));
     if (leg.out) for (let u = 3; u <= leg.out.length; u += 3) lay(pathAt(leg.out, u));
+    // The plaza: its floor, and the road's own quads where they cross it, rasterised together to a mask of how far in from
+    // the footprint's edge each point is. A quad carries it, over the floor's bounds; the road's own yield to it there.
+    const floor = mirrorFloors.get(k);
+    let mask: CoverMask | null = null;
+    if (floor?.length) {
+      const min: [number, number] = [Number.POSITIVE_INFINITY, Number.POSITIVE_INFINITY];
+      const max: [number, number] = [Number.NEGATIVE_INFINITY, Number.NEGATIVE_INFINITY];
+      for (let i = 0; i < floor.length; i += 2) {
+        min[0] = Math.min(min[0], floor[i]);
+        max[0] = Math.max(max[0], floor[i]);
+        min[1] = Math.min(min[1], floor[i + 1]);
+        max[1] = Math.max(max[1], floor[i + 1]);
+      }
+      const tris = [...floor];
+      for (let i = 0; i < index.length; i += 3) {
+        const at = [index[i], index[i + 1], index[i + 2]].map((v) => [positions[v * 3], positions[v * 3 + 1]]);
+        if (at.every(([x, y]) => x < min[0] - 8 || x > max[0] + 8 || y < min[1] - 8 || y > max[1] + 8)) continue;
+        for (const [x, y] of at) tris.push(x, y);
+      }
+      mask = coverMask(tris, { min, max }, feather);
+      const base = positions.length / 3;
+      for (const [x, y] of [mask.min, [mask.max[0], mask.min[1]], mask.max, [mask.min[0], mask.max[1]]]) {
+        positions.push(x, y, 0);
+        fades.push(-1);
+      }
+      index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('aFade', new Float32BufferAttribute(fades, 1));
     geometry.setIndex(index);
     const light = isLightDevice();
     const m = new Reflector(geometry, { textureWidth: light ? 320 : 576, textureHeight: light ? 180 : 324, clipBias: 0.003, shader: RoadShader });
@@ -413,13 +483,31 @@ export function CityRoadMirror({ k, strength }: { k: number; strength: number })
     m.layers.set(NO_MIRROR_LAYER);
     m.rotation.x = -Math.PI / 2;
     m.position.y = 0.03;
-    (m.material as unknown as { uniforms: { uMirror: { value: number } } }).uniforms.uMirror.value = strength;
+    // (It lets the floor beneath show through at its edges: blended, after the floors, which sort ahead of it (zone-city.tsx),
+    // and before the mist over them.)
+    const material = m.material as ShaderMaterial;
+    material.defines = { USE_FADE: '' };
+    material.transparent = true;
+    material.depthWrite = false;
+    m.renderOrder = -1;
+    material.uniforms.uMirror.value = strength;
+    if (mask) {
+      material.uniforms.tMask.value = mask.texture;
+      (material.uniforms.uMask.value as Vector4).copy(mask.box);
+    }
     m.frustumCulled = false;
     // (Where the core's road's ribbon goes on past the cut, with the hall.)
     m.userData.hallIndex = hallIndex;
+    m.userData.mask = mask;
     return m;
   }, [k, strength]);
-  useEffect(() => () => mirror.dispose(), [mirror]);
+  useEffect(
+    () => () => {
+      mirror.dispose();
+      (mirror.userData.mask as CoverMask | null)?.texture.dispose();
+    },
+    [mirror]
+  );
   useFrame((state) => {
     const leg = course.legs[k];
     const s = ride.drive.s;
