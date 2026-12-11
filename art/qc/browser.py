@@ -19,6 +19,8 @@ def open_context(p, w, h, touch=False, video_dir=None, dpr=None, args=(), engine
     if engine == 'webkit':
         # (Safari's engine, as Playwright builds it: no `is_mobile` on the desktop build.)
         ctx = p.webkit.launch_persistent_context(folder, headless=True, viewport={'width': w, 'height': h}, has_touch=touch, **more)
+        # (It has no flag to mute it, and played over the owner's own testing: the game's own mute, then. lib/music.ts MUTE_KEY.)
+        ctx.add_init_script("try { localStorage.setItem('ride-muted', '1') } catch {}")
     else:
         ctx = p.chromium.launch_persistent_context(folder, channel='chrome', headless=True, args=ARGS + [f'--window-size={max(w, 500)},{h + 120}'] + list(args),
                                                    viewport={'width': w, 'height': h}, has_touch=touch, is_mobile=touch, **more)
