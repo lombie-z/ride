@@ -248,14 +248,17 @@ export function BoostPod({ env }: { env: Texture }) {
       (parts.arcMaterial.uniforms.uColour.value as Color).copy(colour).multiplyScalar(state === 'ready' ? 1.6 + Math.sin(t * 5) * 0.6 : 2.4);
     }
     if (feature === 'start') {
-      // Dead (a rocket's shadow on black) till the ring's full, then it comes alive: a flare, the face's own pulse coming up after it.
-      const woken = spark.launched ? 1 : 0;
-      light = (0.05 + 0.2 * (spark.fill / SPARK.segments)) * (1 - woken) + woken * light + 7 * spark.boom ** 2;
+      // Dead (a rocket's shadow on black) till the ring's full, then it's lit and beating fast, waiting for the press; pressed, a flare, and its own slow pulse after.
+      const woken = spark.wake;
+      const lit = spark.launched ? light : 2.3 + 1.4 * Math.sin(t * 6);
+      light = (0.05 + 0.2 * (spark.fill / SPARK.segments)) * (1 - woken) + woken * lit + 7 * spark.boom ** 2;
       parts.arcMaterial.uniforms.uCharge.value = spark.fill / SPARK.segments;
       parts.arcMaterial.uniforms.uSegs.value = SPARK.segments;
       // (Launched, the ring burns out as the face wakes.)
       parts.arcMaterial.uniforms.uFade.value = spark.launched ? spark.boom : 1;
-      (parts.arcMaterial.uniforms.uColour.value as Color).copy(colour).multiplyScalar(1.7 + 3 * spark.flare + 5 * spark.boom);
+      (parts.arcMaterial.uniforms.uColour.value as Color)
+        .copy(colour)
+        .multiplyScalar(1.7 + 3 * spark.flare + 5 * spark.boom + (spark.armed && !spark.launched ? 1.2 + 1.2 * Math.sin(t * 6) : 0));
     } else {
       parts.arcMaterial.uniforms.uSegs.value = 0;
       parts.arcMaterial.uniforms.uFade.value = 1;
@@ -271,7 +274,7 @@ export function BoostPod({ env }: { env: Texture }) {
       parts.face.needsUpdate = true;
     }
     // (Dead in the green city, its rim too, till the ring's full.)
-    const dead = feature === 'start' && !spark.launched;
+    const dead = feature === 'start' && !spark.launched && !spark.armed;
     parts.rim.color.copy(colour).multiplyScalar(dead ? 0.05 + 0.3 * (spark.fill / SPARK.segments) : 0.8 + light * 0.6);
     if (rail.current) rail.current.visible = feature === 'slingshot';
     parts.rail.color.copy(colour).multiplyScalar(0.35 + 3.5 * d.draw);
@@ -280,7 +283,7 @@ export function BoostPod({ env }: { env: Texture }) {
     const s = ride.boostScreen;
     const drawn = show.current > 0.7 && !!face;
     // (Not a button in the green city till it's lit: dead, it's only drawn, so nothing's to press or to keep in view for.)
-    s.shown = drawn && (feature !== 'start' || spark.launched);
+    s.shown = drawn && (feature !== 'start' || spark.armed || spark.launched);
     if (face && drawn) {
       // (The camera's moved this frame, but its matrices only update when it renders.)
       state.camera.updateMatrixWorld();

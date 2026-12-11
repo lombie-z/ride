@@ -23,6 +23,7 @@ import { look } from '@/lib/look';
 import { memory } from '@/lib/memory';
 import { RHYTHM, rhythm } from '@/lib/rhythm';
 import { CRUISE, featureHere, ride, washCover } from '@/lib/ride';
+import { spark } from '@/lib/spark';
 import { trace } from '@/lib/trace';
 import { Grade, type GradeEffect } from './grade';
 import { LiquidSweep, type LiquidSweepEffect } from './liquid-sweep';
@@ -148,7 +149,8 @@ export function Effects({ sun, pixel }: { sun: Mesh | null; pixel: number }) {
       ? 0
       : ride.mount *
         Math.min(1, ride.drive.speed / CRUISE) ** 1.5 *
-        (1 + 0.8 * surge + 0.8 * fire + 2.4 * ride.drive.pump - 0.45 * ghost) *
+        // (And the green city's launch, and each push after it: lib/spark.ts.)
+        (1 + 0.8 * surge + 0.8 * fire + 2.4 * ride.drive.pump + 1.8 * spark.kick - 0.45 * ghost) *
         (three.stage === 'copy' || three.stage === 'burst' || three.stage === 'circles' || boss.phase === 'two' ? 0.4 : 1) *
         (1 - 0.6 * boss.crisp);
     if (speedBlur.current) speedBlur.current.set(Math.min(blur, 3.4), surge, fire, veins, ride.drive.beat, hive * Math.min(1, ride.drive.pump * 1.5), ghost);

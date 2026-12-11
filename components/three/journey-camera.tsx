@@ -11,6 +11,7 @@ import { BEATS, heroStageSize, journey, journeyProgress, landingAt, PRE_ROLL, TR
 import { rhythm } from '@/lib/rhythm';
 import { ARRIVAL, anchors, CRUISE, ride } from '@/lib/ride';
 import { SECTION_TABLE, sectionAt, sections } from '@/lib/sections';
+import { spark } from '@/lib/spark';
 
 // The hero matches the blog's biome view (and the Blender preview camera): three-quarter, 3.7 units across the stage.
 // A long lens from far away stands in for the blog's orthographic camera, so the journey can widen it.
@@ -238,6 +239,8 @@ export function JourneyCamera() {
         MathUtils.lerp(MathUtils.lerp(RIDER_FOV + 12 * Math.min(1, pace * pace), SECTION_FOV, section), bv.fov, bv.w) +
           10 * ride.drive.surge +
           14 * ride.drive.pump +
+          // (The green city's launch, and each push after it: lib/spark.ts.)
+          13 * spark.kick +
           20 * fire +
           6 * ride.ghost.amount -
           6 * draw,

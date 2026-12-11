@@ -7,7 +7,7 @@ import { course, inLength, ZONES } from '@/lib/course';
 import { music, startMusic, toggleMuted } from '@/lib/music';
 import { pressRhythm } from '@/lib/rhythm';
 import { featureHere, pressGhost, ride, startAt } from '@/lib/ride';
-import { catchSpark, pushSpark, spark } from '@/lib/spark';
+import { catchSpark, lampAt, pressPod, spark } from '@/lib/spark';
 import { releaseTrace, startTrace, trace } from '@/lib/trace';
 
 // The hit areas for the bike's controls (drawn in the canvas): real, invisible <button>s kept over them each frame, so
@@ -77,16 +77,31 @@ export function RideButton() {
     releaseTrace();
   };
 
-  // The click that follows a catch's press isn't the pill's: the rider it caught is gone from under the finger by then, and the pill behind
-  // it (play and pause) would take it. (Held off a moment: lib/spark.ts keeps when the press was.)
+  // A press on a rider's lit lamp, anywhere in the view, catches its spark (lib/spark.ts): over the scene and over the pill, not over the boost,
+  // sound or map buttons. And the click that follows isn't the pill's: the rider's gone from under the finger by then, and the pill behind it
+  // (play and pause) would take it. (That one click, if it comes soon.)
   useEffect(() => {
+    const press = (e: PointerEvent) => {
+      if (!ride.mounted || offTheBike()) return;
+      const over = (e.target as Element | null)?.closest?.('button');
+      if (over && over !== button.current && over !== catchButton.current) return;
+      if (!catchSpark(e.clientX, e.clientY)) return;
+      e.stopPropagation();
+    };
     const swallow = (e: MouseEvent) => {
+      if (!spark.pressed.eat) return;
+      spark.pressed.eat = false;
       if (performance.now() - spark.pressed.at > 800) return;
       e.stopPropagation();
       e.preventDefault();
     };
+    window.addEventListener('pointerdown', press, true);
     window.addEventListener('click', swallow, true);
-    return () => window.removeEventListener('click', swallow, true);
+    return () => {
+      window.removeEventListener('pointerdown', press, true);
+      window.removeEventListener('click', swallow, true);
+      document.body.style.cursor = '';
+    };
   }, []);
 
   // Where the pointer is, for the button's glow.
@@ -111,6 +126,7 @@ export function RideButton() {
     let label = '';
     let started = false;
     let inFight = false;
+    let cursor = '';
     const tick = () => {
       const nowInFight = ride.mounted && boss.phase !== 'ending' && !offTheBike();
       if (nowInFight !== inFight) {
@@ -147,7 +163,7 @@ export function RideButton() {
           boost.style.height = `${Math.max(0, Math.min(b.y + hit, innerHeight) - by)}px`;
           boost.style.visibility = b.shown && !offTheBike() ? 'visible' : 'hidden';
         }
-        // The green city's next spark, over the rider that'll shed it (lib/spark.ts): a catch.
+        // The green city's sparks (lib/spark.ts): for the keyboard, a button over the rider that's next to shed one; for a mouse, the hand over any lit lamp.
         const grab = catchButton.current;
         if (grab) {
           const t = spark.target;
@@ -155,6 +171,11 @@ export function RideButton() {
           grab.style.transform = `translate(${t.x - half}px, ${t.y - half}px)`;
           grab.style.width = grab.style.height = `${half * 2}px`;
           grab.style.visibility = t.live && spark.on && !offTheBike() ? 'visible' : 'hidden';
+        }
+        const hand = ride.pointer && spark.lampCount > 0 && !offTheBike() && lampAt(ride.pointer.x, ride.pointer.y) >= 0 ? 'pointer' : '';
+        if (hand !== cursor) {
+          cursor = hand;
+          document.body.style.cursor = hand;
         }
         for (const [b, r] of [
           [goButton.current, ride.mapGo],
@@ -231,7 +252,7 @@ export function RideButton() {
           drawing = window.setInterval(() => {
             ride.drive.pull = Math.min(1, (performance.now() - from) / 900);
           }, 16);
-        } else go();
+        } else if (!pressPod()) go();
       } else if (e.key === 'm') flipSoundRef.current();
       else if (e.key === 'ArrowUp' || e.key === 'w') go();
       else if (e.key === 'ArrowDown' || e.key === 's') back();
@@ -321,7 +342,7 @@ export function RideButton() {
           if (f === 'surge') startTrace(e.clientX, e.clientY);
           else if (f === 'heartbeat') pressRhythm();
           else if (f === 'ghost') pressGhost();
-          else if (f === 'start') pushSpark();
+          else if (f === 'start') pressPod();
         }}
         // Dragged back (down the screen, toward the rider): drawn back along its rail, the further the harder.
         onPointerMove={(e) => {
@@ -345,18 +366,15 @@ export function RideButton() {
           if (f === 'heartbeat') pressRhythm();
           else if (f === 'ghost') pressGhost();
           else if (f === 'surge') ride.drive.boost = Math.min(16, ride.drive.boost + 8);
+          else if (f === 'start') pressPod();
         }}
         className="pointer-events-auto invisible absolute top-0 left-0 cursor-pointer touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[#ffd27a]"
       />
-      {/* Over the rider that's about to shed a spark, in the green city: catches it early. (Above the pill and under the sound button.) */}
+      {/* Over the rider that's about to shed a spark, in the green city, for the keyboard. (A pointer's press on any lamp is taken above, wherever it lands.) */}
       <button
         ref={catchButton}
         type="button"
         aria-label="Catch the spark"
-        onPointerDown={(e) => {
-          e.preventDefault();
-          catchSpark(e.clientX, e.clientY);
-        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.repeat) catchSpark(spark.target.x, spark.target.y);
         }}

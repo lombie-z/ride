@@ -5,7 +5,7 @@ import { useEffect, useMemo } from 'react';
 import { AdditiveBlending, BufferAttribute, BufferGeometry, DynamicDrawUsage, Mesh, type PerspectiveCamera, ShaderMaterial, Vector3 } from 'three';
 import { devFlag, isLightDevice, smoothstep } from '@/lib/journey';
 import { CRUISE, ride, road } from '@/lib/ride';
-import { SPARK, shedSpark, spark, sparkReady } from '@/lib/spark';
+import { SPARK, shedSpark, spark, sparkReady, sparksOn } from '@/lib/spark';
 import { type Branch, DECK_Y, FLYOVERS, flyoverY, HALF, hash, type Over, TILE, tileAt } from '@/lib/street';
 import { AT } from './bike';
 
@@ -14,7 +14,7 @@ import { AT } from './bike';
 // down the side streets and cross ahead on the overpasses. One mesh, its ribbons rewritten every frame, billboarded to
 // the camera; additive and past white, so the bloom takes them and the wet road mirrors them. They're spawned as the
 // bike crosses each tile, from its index (lib/street.ts), so it's the same ride each time.
-// And one at a time they shed a spark (lib/spark.ts): the next to go is brightened, tappable while it's in view, and sheds as it
+// Each one's red lamp is its spark (lib/spark.ts): tapped, it flies to the pod and the lamp's out. Untapped, one at a time sheds by itself: the next to go is brightened, and sheds as it
 // goes on ahead (a hang as it leaves); drawn here too, as ribbons of the same mesh, flying to the boost button's pod.
 
 const STARTS_AFTER = 8; // s of riding before the first of them
@@ -54,11 +54,16 @@ type Rider = {
   fly: number;
   /** How high its light is over the road. */
   rise: number;
-  /** It's shed its spark, or isn't to; and how brightened it is (0 to 1) as the one that's next to. */
+  /** It's shed its spark; how lit its lamp is (its spark: out once that's gone); and how brightened it is (0 to 1) as the one that's next to shed by itself. */
   sparked: boolean;
+  lamp: number;
   glow: number;
   /** Seconds it's been in view as the next to shed. */
   seen: number;
+  /** Where its lamp was on screen last frame (CSS px), if it was: for how fast it's crossing it. */
+  sx: number;
+  sy: number;
+  had: boolean;
 };
 
 const blank = (): Rider => ({
@@ -84,8 +89,12 @@ const blank = (): Rider => ({
   fly: 0,
   rise: 0.85,
   sparked: false,
+  lamp: 1,
   glow: 0,
   seen: 0,
+  sx: 0,
+  sy: 0,
+  had: false,
 });
 
 // The point on a rider's path, in the street's frame (along, across, height).
@@ -149,6 +158,19 @@ const across = new Vector3();
 const eyeRight = new Vector3();
 const eyeUp = new Vector3();
 const head = new Vector3();
+/** The lamp's this far back from the head (m). */
+const LAMP_BACK = 3;
+// Where a point is on screen (CSS px), and whether it's on it.
+const screen = { x: 0, y: 0, on: false };
+function onScreen(v: Vector3, cam: PerspectiveCamera, w: number, h: number) {
+  head.copy(v).applyMatrix4(cam.matrixWorldInverse);
+  screen.on = head.z < -0.3;
+  if (!screen.on) return;
+  head.applyMatrix4(cam.projectionMatrix);
+  screen.x = (head.x * 0.5 + 0.5) * w;
+  screen.y = (-head.y * 0.5 + 0.5) * h;
+  screen.on = screen.x > 4 && screen.x < w - 4 && screen.y > 4 && screen.y < h - 4;
+}
 // A spark's path, in the street's frame (along from the bike, across, up): its start and the pod it's headed for, this frame.
 const flight = { sa: 0, sc: 0, sy: 0, pa: 0, pc: 0, py: 0 };
 
@@ -237,8 +259,10 @@ export function StreetRiders() {
       r.over = null;
       r.hold = 0;
       r.sparked = false;
+      r.lamp = 1;
       r.glow = 0;
       r.seen = 0;
+      r.had = false;
       return r;
     }
     return null;
@@ -371,7 +395,9 @@ export function StreetRiders() {
     const fade = Math.min(1, ride.mount * 2) * (1 - smoothstep(0.12, 0.42, tr.t));
     mesh.visible = road.known && ride.zone === 1 && fade > 0.001;
     spark.target.live = false;
+    spark.lampCount = 0;
     if (!mesh.visible) {
+      spark.grab = -1;
       state.next = null;
       for (const r of riders) r.live = false;
       mesh.geometry.setDrawRange(0, 0);
@@ -397,9 +423,13 @@ export function StreetRiders() {
     const pos = positions.array as Float32Array;
     const tint = tints.array as Float32Array;
     let live = 0;
+    let lamps = 0;
+    // (A lamp can be tapped for its spark for as long as the riders are there to see, past the launch too.)
+    const tappable = sparksOn && ride.mounted && ride.mount > 0.95 && fade > 0.3;
     // (The one next to shed: it goes if it's gone, or sparks have stopped.)
     if (state.next && (!state.next.live || !spark.on)) state.next = null;
-    for (const r of riders) {
+    for (let n = 0; n < riders.length; n++) {
+      const r = riders[n];
       if (!r.live) continue;
       r.age += dt;
       let leaving = false;
@@ -426,11 +456,37 @@ export function StreetRiders() {
       toWorld(p, here.a, here.c, here.y, side);
       const distance = p.distanceTo(cam.position);
       const seen = fade * (1 - smoothstep(80, 540, distance));
-      // The next to shed a spark: brightened (the head goes white and hot), tappable while it's in view, and it sheds as it goes on ahead.
+      onScreen(p, cam, size.width, size.height);
+      const headOn = screen.on;
+      const hx = screen.x;
+      const hy = screen.y;
+      // Tapped: its spark goes at once, from its lamp.
+      if (spark.grab === n) {
+        spark.grab = -1;
+        if (!r.sparked) {
+          pathAt(r, r.u - LAMP_BACK);
+          if (shedSpark(here.a - at, here.c, here.y, SPARK.worth, true)) r.sparked = true;
+          if (state.next === r) state.next = null;
+          pathAt(r, r.u);
+        }
+      }
+      // The next to shed one by itself: brightened (the head goes white and hot), and it sheds as it goes on ahead.
       if (spark.on && !r.sparked && (r.kind === 'pass' || r.kind === 'hang')) {
         const rel = r.u - at;
         if (!state.next && rel > -4 && rel < SPARK.reach && sparkReady()) state.next = r;
         if (state.next === r && offer(r, rel, leaving, p, cam, size.width, size.height, dt)) state.next = null;
+      } else if (spark.on && !r.sparked && spark.taught) {
+        // (Or one of those off the road, where it can be seen, once the tap's been shown on one alongside: a moment brightened, and it goes.)
+        if (!state.next && headOn && seen > 0.3 && sparkReady()) state.next = r;
+        if (state.next === r) {
+          r.seen += dt;
+          if (r.seen >= SPARK.offerFar || !headOn) {
+            pathAt(r, r.u - LAMP_BACK);
+            if (shedSpark(here.a - at, here.c, here.y, SPARK.worth, false)) r.sparked = true;
+            state.next = null;
+            pathAt(r, r.u);
+          }
+        }
       }
       r.glow += ((state.next === r ? 1 : 0) - r.glow) * Math.min(1, dt * 6);
       const base = live * VERTS;
@@ -468,9 +524,33 @@ export function StreetRiders() {
         tint[v * 4 + 3] = 1;
         tint[v * 4 + 7] = -1;
       }
-      // The tail lamp: a hard red point, a little back from the head.
-      pathAt(r, r.u - 3);
+      // The tail lamp: a hard red point, a little back from the head. It's the rider's spark: out, once that's gone.
+      r.lamp += ((r.sparked ? 0 : 1) - r.lamp) * Math.min(1, dt * 14);
+      const lamp = seen * r.lamp;
+      pathAt(r, r.u - LAMP_BACK);
       toWorld(p, here.a, here.c, here.y - 0.15, side);
+      // (Where it is on screen, for the tap: lib/spark.ts. Its head will do as well, and the streak between.)
+      onScreen(p, cam, size.width, size.height);
+      const shown = screen.on || headOn;
+      const lx = screen.on ? screen.x : hx;
+      const ly = screen.on ? screen.y : hy;
+      if (shown && 7 * lamp > 0.3 && lamps < spark.lamps.length) {
+        const l = spark.lamps[lamps++];
+        l.i = n;
+        l.x = lx;
+        l.y = ly;
+        l.hx = headOn ? hx : lx;
+        l.hy = headOn ? hy : ly;
+        // (How fast it's crossing the screen, px/s: one going by close is gone from under a finger before the press lands.)
+        // (Capped: the frame its lamp comes on screen after its head, that's a jump.)
+        l.vx = r.had && dt > 0 ? Math.max(-1500, Math.min(1500, (lx - r.sx) / dt)) : 0;
+        l.vy = r.had && dt > 0 ? Math.max(-1500, Math.min(1500, (ly - r.sy) / dt)) : 0;
+        l.can = tappable && !r.sparked;
+        l.bright = 7 * lamp;
+      }
+      r.had = shown;
+      r.sx = lx;
+      r.sy = ly;
       const size2 = Math.max(0.17, p.distanceTo(cam.position) * pixel * 1.1);
       const t0 = base + (SEGMENTS + 1) * 2;
       for (let c = 0; c < 4; c++) {
@@ -480,14 +560,16 @@ export function StreetRiders() {
         pos[v * 3] = p.x + eyeRight.x * ux + eyeUp.x * uy;
         pos[v * 3 + 1] = p.y + eyeRight.y * ux + eyeUp.y * uy;
         pos[v * 3 + 2] = p.z + eyeRight.z * ux + eyeUp.z * uy;
-        tint[v * 4] = 7 * seen;
-        tint[v * 4 + 1] = 0.12 * seen;
-        tint[v * 4 + 2] = 0.08 * seen;
+        tint[v * 4] = 7 * lamp;
+        tint[v * 4 + 1] = 0.12 * lamp;
+        tint[v * 4 + 2] = 0.08 * lamp;
         tint[v * 4 + 3] = 2;
       }
       live++;
     }
     spark.catching = false;
+    spark.grab = -1;
+    spark.lampCount = lamps;
     live = drawSparks(live, at, fade, side, cam, pixel, pos, tint);
     mesh.geometry.setDrawRange(0, live * INDICES);
     positions.needsUpdate = true;
@@ -498,8 +580,8 @@ export function StreetRiders() {
 }
 
 /**
- * The rider that's next to shed a spark, this frame: where its head is on screen for the tap, and whether it's tapped (a spark at once, worth
- * more), or has been in view long enough or gone far enough on (a hang, leaving) to let it go. Returns whether it shed.
+ * The rider that's next to shed a spark by itself, this frame: where its head is on screen (for the ghost's tap, which takes it at once), and whether
+ * it's been in view long enough or gone far enough on (a hang, leaving) to let it go. Returns whether it shed.
  */
 function offer(r: Rider, rel: number, leaving: boolean, at: Vector3, cam: PerspectiveCamera, w: number, h: number, dt: number) {
   const t = spark.target;
@@ -517,7 +599,7 @@ function offer(r: Rider, rel: number, leaving: boolean, at: Vector3, cam: Perspe
   const caught = spark.catching && inView;
   spark.catching = false;
   if (!caught && !(rel >= SPARK.reach || r.seen >= SPARK.offer || leaving)) return false;
-  if (!shedSpark(rel, here.c, here.y, caught ? SPARK.caught : SPARK.worth, caught)) return false;
+  if (!shedSpark(rel - LAMP_BACK, here.c, here.y, SPARK.worth, caught)) return false;
   r.sparked = true;
   t.live = false;
   return true;
@@ -554,6 +636,8 @@ function drawSparks(from: number, at: number, fade: number, side: Vector3, cam: 
     flight.sy = f.y;
     // (It dies down as it reaches the pod, so the lit segment's the last of it.)
     const life = fade * (1 - smoothstep(0.78, 1.25, x));
+    // (It leaves as the lamp's red, and turns the pod's green on the way.)
+    const red = 1 - smoothstep(0.08, 0.5, x);
     const base = live * VERTS;
     for (let i = 0; i <= SEGMENTS; i++) {
       const t = i / SEGMENTS;
@@ -568,6 +652,7 @@ function drawSparks(from: number, at: number, fade: number, side: Vector3, cam: 
       const width = Math.max(0.13 * (1 - 0.7 * t), d * pixel * 2.2) * 0.5;
       const heat = 5 * body * life * (0.35 + 0.65 * smoothstep(0.6, 8, d));
       const w = Math.max(0, 1 - t * 3);
+      const g = 1 - red;
       const v = base + i * 2;
       pos[v * 3] = p.x + across.x * width;
       pos[v * 3 + 1] = p.y + across.y * width;
@@ -575,13 +660,13 @@ function drawSparks(from: number, at: number, fade: number, side: Vector3, cam: 
       pos[v * 3 + 3] = p.x - across.x * width;
       pos[v * 3 + 4] = p.y - across.y * width;
       pos[v * 3 + 5] = p.z - across.z * width;
-      tint[v * 4] = tint[v * 4 + 4] = (0.3 + 0.62 * w) * heat;
-      tint[v * 4 + 1] = tint[v * 4 + 5] = heat;
-      tint[v * 4 + 2] = tint[v * 4 + 6] = (0.42 + 0.48 * w) * heat;
+      tint[v * 4] = tint[v * 4 + 4] = ((0.3 + 0.62 * w) * g + 1.5 * red) * heat;
+      tint[v * 4 + 1] = tint[v * 4 + 5] = (g + 0.1 * red) * heat;
+      tint[v * 4 + 2] = tint[v * 4 + 6] = ((0.42 + 0.48 * w) * g + 0.07 * red) * heat;
       tint[v * 4 + 3] = 1;
       tint[v * 4 + 7] = -1;
     }
-    // Its head: a hard white point (the riders' tail lamp's quad).
+    // Its head: a hard point (the riders' tail lamp's quad).
     sparkPoint(p, headE, at, f.bow, side);
     const dot = Math.max(0.035, p.distanceTo(cam.position) * pixel * 1.6);
     const t0 = base + (SEGMENTS + 1) * 2;
@@ -592,9 +677,9 @@ function drawSparks(from: number, at: number, fade: number, side: Vector3, cam: 
       pos[v * 3] = p.x + eyeRight.x * ux + eyeUp.x * uy;
       pos[v * 3 + 1] = p.y + eyeRight.y * ux + eyeUp.y * uy;
       pos[v * 3 + 2] = p.z + eyeRight.z * ux + eyeUp.z * uy;
-      tint[v * 4] = 5.5 * life;
-      tint[v * 4 + 1] = 7 * life;
-      tint[v * 4 + 2] = 5.5 * life;
+      tint[v * 4] = (5.5 + 1.5 * red) * life;
+      tint[v * 4 + 1] = (7 - 6.88 * red) * life;
+      tint[v * 4 + 2] = (5.5 - 5.42 * red) * life;
       tint[v * 4 + 3] = 2;
     }
     live++;
