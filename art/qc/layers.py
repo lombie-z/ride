@@ -11,8 +11,9 @@ from playwright.sync_api import sync_playwright
 from browser import close_context, open_context, OUT_ROOT
 ap = argparse.ArgumentParser()
 ap.add_argument('--run', required=True, choices=['chrome', 'core', 'boss', 'empty']); ap.add_argument('--port', type=int, default=3004); ap.add_argument('--soak', type=float, default=180)
+ap.add_argument('--rate', type=int, default=0, help='the audio context at this rate, not the device\'s: 44100 has every buffer resampled')
 A = ap.parse_args()
-out = os.path.join(OUT_ROOT, f'LAYERS-{A.run}'); os.makedirs(out, exist_ok=True)
+out = os.path.join(OUT_ROOT, f'LAYERS-{A.run}' + (f'-{A.rate}' if A.rate else '')); os.makedirs(out, exist_ok=True)
 log = {'run': A.run, 'probes': [], 'traces': {}, 'checks': []}
 fails = 0
 def check(name, ok, detail=''):
@@ -36,6 +37,7 @@ with sync_playwright() as p:
     pg.on('pageerror', lambda e: errors.append(str(e)[:300]))
     pg.on('console', lambda m: errors.append(m.text[:300]) if m.type in ('error', 'warning') and 'layer' in m.text.lower() else None)
     pg.add_init_script(INIT)
+    if A.rate: pg.add_init_script(f"const Real = window.AudioContext; window.AudioContext = function () {{ return new Real({{ sampleRate: {A.rate} }}); }};")
     t0 = time.time()
     def layers(): return {l['id']: l for l in pg.evaluate(LAYERS)}
     def state(): return pg.evaluate(STATE)
@@ -147,6 +149,8 @@ with sync_playwright() as p:
         ls = layers()
         check('the boss\'s aren\'t loaded yet', not any(l['loaded'] for l in ls.values() if l['context'].startswith('boss')) and ls[DOOR]['loaded'], '')
         probe('in the lab', [LAB, BOOST])
+        # (For the record: what making a layer of four loops a frame longer costs.)
+        print('a 4-loop layer copied in', pg.evaluate("() => { const c = window.__music.context, n = Math.round(55 * c.sampleRate), a = c.createBuffer(2, n, c.sampleRate), t = performance.now(), b = c.createBuffer(2, n + 2, c.sampleRate); for (let i = 0; i < 2; i++) b.copyToChannel(a.getChannelData(i), i); return performance.now() - t; }"), 'ms', flush=True)
         # The ghost.
         pg.evaluate("() => window.__pin('ghost', window.__ride.ride.ghost, 'amount', 1)")
         up = trace('ghost on', [BOOST], 1.2)

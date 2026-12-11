@@ -62,6 +62,8 @@ gain.gain.setTargetAtTime(target, conductor.nextGrid(1), 0.02);
 
 Start all of a section's stems silent and bring up gains. Layers must be running to be in sync, and a looping ABSN costs little while its gain's at zero. Details: [S: https://webaudio.github.io/web-audio-api/] `playbackRate` and `detune` on ABSN are k-rate; `decodeAudioData` resamples to the context's rate.
 
+**In Ride** a layer needn't be running to come in on time. `lib/music.ts` keeps a tape: every source's `playbackRate` moves only along straight lines between points on the clock's 128-frame blocks, scheduled 50 ms ahead and identical for all, so how much of a loop has gone by is known exactly, through slow-time and a suspended context. `lib/music-layers.ts` starts a layer at `start(when, offset)` with the offset its loop has reached, and sets its `loopEnd` to a whole number of the loop's own `loopEnd`, not to its own frame count (the core's loop is 658,285.71 frames: a layer cut to the frame would creep). Measured in Chromium against what's playing (`art/qc/layers.py`): under a nanosecond apart after minutes. [T]
+
 Create or resume the context in a user gesture. [S: https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API/Best_practices] In Ride that's the first click on the pill. iOS and tab switching can suspend it: listen to `statechange`.
 
 **The game must still run with sound off or a blocked context.** Audio can be master only when it's running; keep the frame clock as a fallback. [J]

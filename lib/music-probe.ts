@@ -9,7 +9,7 @@ import type { Layer } from './music-layers';
 /** Frames listened to, and how far either side of where it should be the match is looked for (more than a block: a block out is the likely slip). */
 const HEARD = 512;
 const REACH = 160;
-/** Seconds between looks, left running. */
+/** Seconds between looks, kept up only where the address asks for layers (`?layers=test`, `?layers=probe`): a look costs a few ms. */
 const EVERY = 5;
 
 const TAP = `registerProcessor('ride-probe', class extends AudioWorkletProcessor {
@@ -191,6 +191,7 @@ export function watchLayers(ctx: AudioContext, layers: Layer[]) {
         loopAt: loopAt(l.zone),
       })),
   });
+  if (!new URLSearchParams(window.location.search).has('layers')) return;
   setInterval(() => {
     if (ctx.state === 'running' && layers.some((l) => l.source)) void (handle.probe as () => Promise<Found[]>)();
   }, EVERY * 1000);

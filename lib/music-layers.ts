@@ -170,6 +170,9 @@ function load(ctx: AudioContext, layer: Layer) {
     .then((buffer) => {
       layer.buffer = buffer;
       layer.fitted = false;
+      // (Made to fit here, between frames, if its loop's length is known yet; else as it first starts.)
+      const loop = musicVoice(layer.zone)?.buffer;
+      if (loop) fit(ctx, layer, layer.times * Math.min(TRACKS[layer.zone].seconds, loop.duration));
     })
     .catch(() => {
       // (Without it, then. Not asked for again.)
