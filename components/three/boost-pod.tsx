@@ -22,10 +22,11 @@ import {
 import { TRACE_LOOKS } from '@/components/trace-looks';
 import { rhythm } from '@/lib/rhythm';
 import { anchors, featureHere, ghostLocked, ride } from '@/lib/ride';
+import { SPARK, spark } from '@/lib/spark';
 import { trace } from '@/lib/trace';
 
-// The boost button: a pod bolted on beside the tank, a rocket on its face, from the chrome city on (the green city needs
-// none: riding on is enough). What it does is each zone's (components/ride-button.tsx); its look follows: the chrome city's
+// The boost button: a pod bolted on beside the tank, a rocket on its face, from the chrome city on. In the green city it's there
+// dead (dark: not yet a button) while the riders' sparks (lib/spark.ts) light a ring round it, a segment each; full, it lights. What it does is each zone's (components/ride-button.tsx); its look follows: the chrome city's
 // shimmers as it's held, the hive's beats with the heart, the desert's slides back along its rail as it's drawn, hot.
 
 /** How far back it slides at full draw (m), and where it sits from the throttle's pill (along the bike, up, to its right). */
@@ -165,17 +166,19 @@ export function BoostPod({ env }: { env: Texture }) {
       // The ghost's recharge: an arc round the face, closing as it comes back.
       arc: new RingGeometry(RADIUS * 1.14, RADIUS * 1.42, 40),
       arcMaterial: new ShaderMaterial({
-        uniforms: { uCharge: { value: 1 }, uColour: { value: new Color() } },
+        uniforms: { uCharge: { value: 1 }, uColour: { value: new Color() }, uSegs: { value: 0 }, uFade: { value: 1 } },
         transparent: true,
         depthWrite: false,
         toneMapped: false,
         side: DoubleSide,
         vertexShader: 'varying vec2 vP; void main() { vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: `uniform float uCharge; uniform vec3 uColour; varying vec2 vP;
+        // (uSegs: the green city's ring is cut into that many segments with a gap before each; 0, the core's, runs round whole.)
+        fragmentShader: `uniform float uCharge; uniform float uSegs; uniform float uFade; uniform vec3 uColour; varying vec2 vP;
           void main() {
             float a = fract(atan(vP.x, vP.y) / 6.28318);
             float on = step(a, uCharge);
-            gl_FragColor = vec4(uColour * (0.12 + on), 0.25 + 0.75 * on);
+            float cell = uSegs > 0.5 ? step(0.14, fract(a * uSegs)) : 1.0;
+            gl_FragColor = vec4(uColour * (0.12 + on), (0.25 + 0.75 * on) * cell * uFade);
           }`,
       }),
     };
@@ -205,7 +208,8 @@ export function BoostPod({ env }: { env: Texture }) {
     const tr = ride.transition;
     // (It comes up with the zone's bike, and goes while pulled up: the arrival shot and the map want the bike alone.)
     // (And comes apart with the bike.)
-    const wanted = ride.mounted && ride.mount > 0.9 && feature !== 'start' && !tr.arrived && ride.ghost.amount < 0.25 ? 1 : 0;
+    // (The green city's, dead, charging up to its launch: lib/spark.ts.)
+    const wanted = ride.mounted && ride.mount > 0.9 && (feature !== 'start' || spark.on || spark.launched) && !tr.arrived && ride.ghost.amount < 0.25 ? 1 : 0;
     show.current += (wanted - show.current) * Math.min(1, delta * 7);
     g.visible = show.current > 0.01;
     g.scale.setScalar(Math.max(0.001, show.current));
@@ -243,7 +247,20 @@ export function BoostPod({ env }: { env: Texture }) {
       }
       (parts.arcMaterial.uniforms.uColour.value as Color).copy(colour).multiplyScalar(state === 'ready' ? 1.6 + Math.sin(t * 5) * 0.6 : 2.4);
     }
-    if (charge.current) charge.current.visible = feature === 'ghost';
+    if (feature === 'start') {
+      // Dead (a rocket's shadow on black) till the ring's full, then it comes alive: a flare, the face's own pulse coming up after it.
+      const woken = spark.launched ? 1 : 0;
+      light = (0.05 + 0.2 * (spark.fill / SPARK.segments)) * (1 - woken) + woken * light + 7 * spark.boom ** 2;
+      parts.arcMaterial.uniforms.uCharge.value = spark.fill / SPARK.segments;
+      parts.arcMaterial.uniforms.uSegs.value = SPARK.segments;
+      // (Launched, the ring burns out as the face wakes.)
+      parts.arcMaterial.uniforms.uFade.value = spark.launched ? spark.boom : 1;
+      (parts.arcMaterial.uniforms.uColour.value as Color).copy(colour).multiplyScalar(1.7 + 3 * spark.flare + 5 * spark.boom);
+    } else {
+      parts.arcMaterial.uniforms.uSegs.value = 0;
+      parts.arcMaterial.uniforms.uFade.value = 1;
+    }
+    if (charge.current) charge.current.visible = feature === 'ghost' || (feature === 'start' && (!spark.launched || spark.boom > 0.01));
     parts.face.color.copy(colour).multiplyScalar(light);
     // In the hive it's an eye, and it blinks when it's clicked (and now and then anyway).
     const b = rhythm.blink;
@@ -253,17 +270,22 @@ export function BoostPod({ env }: { env: Texture }) {
       parts.face.map = map;
       parts.face.needsUpdate = true;
     }
-    parts.rim.color.copy(colour).multiplyScalar(0.8 + light * 0.6);
+    // (Dead in the green city, its rim too, till the ring's full.)
+    const dead = feature === 'start' && !spark.launched;
+    parts.rim.color.copy(colour).multiplyScalar(dead ? 0.05 + 0.3 * (spark.fill / SPARK.segments) : 0.8 + light * 0.6);
     if (rail.current) rail.current.visible = feature === 'slingshot';
     parts.rail.color.copy(colour).multiplyScalar(0.35 + 3.5 * d.draw);
     // Where it is on screen, for the button over it.
     const face = slider.current;
     const s = ride.boostScreen;
-    s.shown = show.current > 0.7 && !!face;
-    if (face && s.shown) {
+    const drawn = show.current > 0.7 && !!face;
+    // (Not a button in the green city: it's only drawn there, so nothing's to press or to keep in view for.)
+    s.shown = drawn && feature !== 'start';
+    if (face && drawn) {
       // (The camera's moved this frame, but its matrices only update when it renders.)
       state.camera.updateMatrixWorld();
-      face.getWorldPosition(point).project(state.camera);
+      face.getWorldPosition(spark.pod);
+      point.copy(spark.pod).project(state.camera);
       s.x = (point.x * 0.5 + 0.5) * state.size.width;
       s.y = (-point.y * 0.5 + 0.5) * state.size.height;
       edge.set(RADIUS, 0, 0);
@@ -275,7 +297,7 @@ export function BoostPod({ env }: { env: Texture }) {
   // (Local +x along the bike, +y out of the plate. Its face is a plane turned up to +y.)
   return (
     <group ref={pod} visible={false} rotation={[0, 0, TILT]}>
-      <mesh geometry={parts.mount} material={parts.body} position={[0, -0.012, 0]} />
+      <mesh name="PodBody" geometry={parts.mount} material={parts.body} position={[0, -0.012, 0]} />
       <mesh geometry={parts.arm} material={parts.body} position={[0, -0.022, -0.1]} rotation={[Math.PI / 2, 0, 0]} />
       {/* (Its rail, where it can be drawn back: the desert's.) */}
       <group ref={rail} visible={false}>
@@ -286,10 +308,10 @@ export function BoostPod({ env }: { env: Texture }) {
       </group>
       <group ref={slider}>
         <mesh geometry={parts.drum} material={parts.body} position={[0, 0.008, 0]} />
-        <mesh geometry={parts.ring} material={parts.rim} position={[0, 0.024, 0]} rotation={[-Math.PI / 2, 0, 0]} />
-        <mesh geometry={parts.disc} material={parts.face} position={[0, 0.0245, 0]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]} />
+        <mesh name="PodRim" geometry={parts.ring} material={parts.rim} position={[0, 0.024, 0]} rotation={[-Math.PI / 2, 0, 0]} />
+        <mesh name="PodFace" geometry={parts.disc} material={parts.face} position={[0, 0.0245, 0]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]} />
         <group ref={charge} visible={false}>
-          <mesh geometry={parts.arc} material={parts.arcMaterial} position={[0, 0.0248, 0]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]} />
+          <mesh name="PodArc" geometry={parts.arc} material={parts.arcMaterial} position={[0, 0.0248, 0]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]} />
         </group>
       </group>
     </group>

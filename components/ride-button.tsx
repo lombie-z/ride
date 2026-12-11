@@ -7,6 +7,7 @@ import { course, inLength, ZONES } from '@/lib/course';
 import { music, startMusic, toggleMuted } from '@/lib/music';
 import { pressRhythm } from '@/lib/rhythm';
 import { featureHere, pressGhost, ride, startAt } from '@/lib/ride';
+import { catchSpark, spark } from '@/lib/spark';
 import { releaseTrace, startTrace, trace } from '@/lib/trace';
 
 // The hit areas for the bike's controls (drawn in the canvas): real, invisible <button>s kept over them each frame, so
@@ -28,6 +29,7 @@ const LEAVE_TAP = 350;
 export function RideButton() {
   const button = useRef<HTMLButtonElement>(null);
   const boostButton = useRef<HTMLButtonElement>(null);
+  const catchButton = useRef<HTMLButtonElement>(null);
   const goButton = useRef<HTMLButtonElement>(null);
   const onButton = useRef<HTMLButtonElement>(null);
   const [mounted, setMounted] = useState(false);
@@ -74,6 +76,18 @@ export function RideButton() {
     drive.boosting = false;
     releaseTrace();
   };
+
+  // The click that follows a catch's press isn't the pill's: the rider it caught is gone from under the finger by then, and the pill behind
+  // it (play and pause) would take it. (Held off a moment: lib/spark.ts keeps when the press was.)
+  useEffect(() => {
+    const swallow = (e: MouseEvent) => {
+      if (performance.now() - spark.pressed.at > 800) return;
+      e.stopPropagation();
+      e.preventDefault();
+    };
+    window.addEventListener('click', swallow, true);
+    return () => window.removeEventListener('click', swallow, true);
+  }, []);
 
   // Where the pointer is, for the button's glow.
   useEffect(() => {
@@ -132,6 +146,15 @@ export function RideButton() {
           boost.style.width = `${Math.max(0, Math.min(b.x + hit, innerWidth) - bx)}px`;
           boost.style.height = `${Math.max(0, Math.min(b.y + hit, innerHeight) - by)}px`;
           boost.style.visibility = b.shown && !offTheBike() ? 'visible' : 'hidden';
+        }
+        // The green city's next spark, over the rider that'll shed it (lib/spark.ts): a catch.
+        const grab = catchButton.current;
+        if (grab) {
+          const t = spark.target;
+          const half = Math.max(24, t.r);
+          grab.style.transform = `translate(${t.x - half}px, ${t.y - half}px)`;
+          grab.style.width = grab.style.height = `${half * 2}px`;
+          grab.style.visibility = t.live && spark.on && !offTheBike() ? 'visible' : 'hidden';
         }
         for (const [b, r] of [
           [goButton.current, ride.mapGo],
@@ -225,7 +248,7 @@ export function RideButton() {
     let touchY: number | null = null;
     const touchStart = (e: TouchEvent) => {
       // (Not a drag on the boost button itself: that's the slingshot.)
-      touchY = e.target === boostButton.current ? null : (e.touches[0]?.clientY ?? null);
+      touchY = e.target === boostButton.current || e.target === catchButton.current ? null : (e.touches[0]?.clientY ?? null);
     };
     // (A finger dragged up the screen is scrolling down: ride on; dragged down is scrolling up.)
     const touchMove = (e: TouchEvent) => {
@@ -323,6 +346,20 @@ export function RideButton() {
           else if (f === 'surge') ride.drive.boost = Math.min(16, ride.drive.boost + 8);
         }}
         className="pointer-events-auto invisible absolute top-0 left-0 cursor-pointer touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[#ffd27a]"
+      />
+      {/* Over the rider that's about to shed a spark, in the green city: catches it early. (Above the pill and under the sound button.) */}
+      <button
+        ref={catchButton}
+        type="button"
+        aria-label="Catch the spark"
+        onPointerDown={(e) => {
+          e.preventDefault();
+          catchSpark(e.clientX, e.clientY);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && !e.repeat) catchSpark(spark.target.x, spark.target.y);
+        }}
+        className="pointer-events-auto invisible absolute top-0 left-0 cursor-pointer touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[#9dff7a]"
       />
       {/* Sound on or off, while riding (or the m key). */}
       {mounted && (

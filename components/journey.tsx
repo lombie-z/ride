@@ -9,6 +9,7 @@ import { MemoryOverlay } from '@/components/memory-overlay';
 import { RhythmOverlay } from '@/components/rhythm-overlay';
 import { RideButton } from '@/components/ride-button';
 import { SmoothScroll } from '@/components/smooth-scroll';
+import { SparkOverlay } from '@/components/spark-overlay';
 import { Ticket } from '@/components/ticket';
 import { TraceOverlay } from '@/components/trace-overlay';
 
@@ -34,6 +35,7 @@ export function Journey() {
       {ready && <Ticket hidden={!landed} />}
       {ready && <RhythmOverlay />}
       {ready && <TraceOverlay />}
+      {ready && <SparkOverlay />}
       {ready && <MemoryOverlay />}
       {ready && <BossCueOverlay />}
       {ready && <BossCredits />}

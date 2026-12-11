@@ -40,7 +40,6 @@ import {
   HEART,
   JUMP,
   LAUNCH_SECONDS,
-  MORPH_AFTER,
   muckUnder,
   resetGhost,
   ride,
@@ -55,6 +54,7 @@ import {
 } from '@/lib/ride';
 import { chooseRamp, nextSplit, relayLine, ringAt, ring as roadRing } from '@/lib/ring';
 import { boostCapAt, cruiseAt, heldAt, SURFACE, sectionAt, sectionLook, sections } from '@/lib/sections';
+import { resetSpark, SPARK, spark, sparksOn, updateSpark } from '@/lib/spark';
 import { trace, updateTrace } from '@/lib/trace';
 import { AT } from './bike';
 import { pillGlyphs } from './pill-glyph';
@@ -134,6 +134,9 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
         ringAt,
         relayLine,
         roadRing,
+        spark,
+        SPARK,
+        road,
       };
     if (process.env.NODE_ENV === 'development') (window as unknown as { __trace?: unknown }).__trace = trace;
     const dt = Math.min(delta, 1 / 20);
@@ -372,6 +375,7 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
       drive.surge = 0;
       resetGhost();
       resetDoors();
+      resetSpark();
       resetBoss();
       Object.assign(drive, { pull: 0, draw: 0, release: 0, launch: 0, fire: 0, pump: 0 });
       if (ride.wash < 0 && drive.s > WASH_FROM) ride.wash = 0;
@@ -406,11 +410,14 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
       }
     }
     updatePortal(step, dt);
-    drive.boost = Math.max(0, drive.boost - dt * 5);
-    // The change to the chrome city: once it's loaded and the ride's been going a while, it's placed a stretch down
-    // the street ahead, the sky turns from green night to its sunset as the bike nears it, and the bike's morph runs.
+    // The sparks (lib/spark.ts): the riders' sparks fill the boost button's ring; full, they launch the bike and release the chrome city.
     const first = course.legs[1];
-    if (ride.zone === 1 && !first.placed && first.ready && ride.mounted && drive.time > MORPH_AFTER) {
+    updateSpark(dt, ride.mounted && ride.mount > 0.95 && !tr.placed && ride.zone === 1, first.ready);
+    drive.boost = Math.max(0, drive.boost - dt * 5);
+    // The change to the chrome city: once the ring's full (and it's loaded, and the ride's been going a while: lib/spark.ts), it's placed a stretch down
+    // the street ahead, the sky turns from green night to its sunset as the bike nears it, and the bike's morph runs.
+    // (Without the sparks, a timer.)
+    if (ride.zone === 1 && !first.placed && first.ready && ride.mounted && (spark.released || (!sparksOn && drive.time > SPARK.oldTimer))) {
       first.at = drive.s + TRANSITION_LEAD;
       first.origin.set(AT[0], AT[1], AT[2]).addScaledVector(road.ahead, first.at);
       first.yaw = road.yaw;

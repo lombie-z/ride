@@ -24,6 +24,7 @@ components/three/speed-blur.ts        # Motion blur + the zone features' looks: 
 components/three/ride.tsx             # The ride: button entrance, getting on, driving, zones, features, morphs, map timing
 components/three/drive.tsx, lib/street.ts  # The green city's endless street, its phases by tile: open, side streets, halls through towers, canyon
 components/three/street-riders.tsx    # Other riders on it: streaks of light that pass, peel off down the side streets, cross the overpasses
+lib/spark.ts, components/spark-overlay.tsx  # The green city's first minute: riders shed sparks (drawn in street-riders.tsx) that fly to the boost pod (boost-pod.tsx) and light its ring, a segment each; a tap (ride-button.tsx's catch area) catches the next for double, the ghost pointer taught once; full, the bike's launched and the chrome city placed (pace and numbers in SPARK; `?nospark` in dev rides as before; art/qc/spark.py)
 components/three/zone-city.tsx        # Loads/places each city after the green one (city2.glb, city3.glb, city4.glb)
 components/three/holomap.tsx, holomap-materials.ts  # The map terminal in the rider's hands (hands.glb): 3D land, way back, ride on
 components/three/precompile.ts        # Compiles a model's shaders ahead of time, for the post's linear buffer
