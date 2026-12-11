@@ -392,10 +392,10 @@ export const transitionTail = (k: number) => (k === 4 ? 120 : TRANSITION_TAIL);
 export const CHROME_SECONDS = 2.6;
 /**
  * The change to the second city (and the bike's morph with it) waits for the city to load, and for at least this long
- * riding (s), so a fast load doesn't cut the ride short. Long enough to hear the green city's music come round twice
- * (a 24 s loop, art/audio/hydrasynth).
+ * riding (s), so a fast load doesn't cut the ride short. What brings it is the sparks' ring filling (lib/spark.ts), which
+ * holds off till then; with no sparks (a start link, dev `?nospark`) it's a timer, lib/spark.ts's SPARK.oldTimer.
  */
-export const MORPH_AFTER = 48;
+export const MORPH_AFTER = 30;
 
 /**
  * Well into the second city: the rain (the green city's weather) isn't drawn at all. (The green city itself stays, seen

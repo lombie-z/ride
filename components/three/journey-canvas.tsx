@@ -69,7 +69,7 @@ function Tour({ onDone }: { onDone: () => void }) {
       s.kicked = true;
       scene.traverse((o) => {
         const m = o as Mesh;
-        if (m.isMesh && (/^Hands/.test((m.material as Material | undefined)?.name ?? '') || /^(Drive|StreetRiders)/.test(m.name)))
+        if (m.isMesh && (/^Hands/.test((m.material as Material | undefined)?.name ?? '') || /^(Drive|StreetRiders|Pod)/.test(m.name)))
           precompile(gl, m, camera, scene).catch(() => {});
       });
     }
@@ -92,7 +92,7 @@ function Tour({ onDone }: { onDone: () => void }) {
           const m = o as Mesh;
           if (!m.isMesh) return;
           if (/^Hands/.test((m.material as Material | undefined)?.name ?? '')) s.pieces?.push([m, 0]);
-          else if (/^(Drive|StreetRiders)/.test(m.name)) s.pieces?.push([m, 0], [m, 1]);
+          else if (/^(Drive|StreetRiders|Pod)/.test(m.name)) s.pieces?.push([m, 0], [m, 1]);
         });
       }
       const piece = s.pieces.shift();
