@@ -174,6 +174,22 @@ def again(p, after_launch):
     return dict(first=first, off=off, on=on, placed_at=placed_at, last=st, errors=errors)
 
 
+def lit_press(p):
+    """Rides till the launch, waits for its own boost to ebb, and presses the lit rocket."""
+    ctx = open_context(p, 1280, 720, dpr=1); page = ctx.pages[0]; errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)[:300]))
+    page.goto(f'http://localhost:{A.port}/', wait_until='domcontentloaded', timeout=180000); page.mouse.move(640, 300)
+    page.wait_for_function('() => window.__ride && window.__ride.spark', timeout=180000)
+    b = Bot(ctx, page, False); b.get_on(); time.sleep(12)
+    dead = b.st(); t0 = time.time()
+    while time.time() - t0 < 120 and not b.st()['launched']: time.sleep(.1)
+    time.sleep(3.2)
+    st = b.st(); b.tap(st['pod']['x'], st['pod']['y']); time.sleep(.15)
+    after = b.st(); tr = page.evaluate("() => window.__trace ? (window.__trace.active || window.__trace.teaching) : null")
+    close_context(ctx)
+    return dict(shown_dead=dead['pod']['shown'], shown_lit=st['pod']['shown'], before=st['boost'], after=after['boost'], cruise=after['cruise'], trace=bool(tr), errors=errors)
+
+
 def show(o):
     print(f"  ring: {o['lit_at']}")
     print(f"  full at {o['full_at']} s, launched {o['launched_at']} s, chrome city placed {o['placed_at']} s of riding; ghost's tap shown at {o['teach_at']} s, taught {o['taught_at']} s; boost peak {o['boost_max']:.1f}; paused frames {o['paused']}; errors {o['errors'][:3]}")
@@ -215,6 +231,12 @@ def main():
           check(f'({case}) off the bike the ring is empty', not g['off']['mounted'] and g['off']['lit'] == 0 and not g['off']['launched'] and not g['off']['released'], '')
           check(f'({case}) the second ride gets its chrome city', g['placed_at'] is not None, g['placed_at'])
           check(f'({case}) no errors', not g['errors'], g['errors'][:3])
+      if 'k' in cases:
+          k = lit_press(p); print('  ', k, flush=True)
+          check('(k) dead, the rocket is not a button', not k['shown_dead'], '')
+          check('(k) lit, it is one, and a press on it is a push', k['shown_lit'] and k['after'] >= k['before'] + 4, f"{k['before']:.1f} -> {k['after']:.1f}")
+          check('(k) the press does not pause the ride or start the surge early', k['cruise'] and not k['trace'], '')
+          check('(k) no errors', not k['errors'], k['errors'][:3])
       if 'p' in cases:
           q = ride(p, False, True, 'phone, never tapping'); show(q)
           check('(p) on a phone with no taps the chrome city is placed in the window', q['placed'] and 30 <= q['placed_at'] <= 50, q['placed_at'])

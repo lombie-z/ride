@@ -39,6 +39,9 @@ export const SPARK = {
   /** The launch: the bike's boost (m/s over cruising, drive.boost's cap) held this long (s), then left to ebb. */
   launchBoost: 16,
   launchHold: 1.4,
+  /** Lit, and till the chrome city's feature takes it over a few seconds on, a press on it is a push (m/s onto the boost) and a pulse of its light: it's a button from the moment it looks one. */
+  push: 8,
+  pushFlare: 0.45,
   /** How fast the ring fills what's lit (segments a second), and how long a flare takes to die away (s). */
   fillRate: 7,
   flareFor: 0.5,
@@ -177,6 +180,16 @@ export function updateSpark(dt: number, riding: boolean, ready: boolean) {
       spark.catching = true;
     } else if (spark.teach > GHOST_CLICK.gone) spark.teach = -1;
   }
+}
+
+/** A press on the pod once it's lit, in the green city still: a push. */
+export function pushSpark() {
+  if (!spark.launched) return false;
+  ride.drive.boost = Math.min(SPARK.launchBoost, ride.drive.boost + SPARK.push);
+  spark.boom = Math.max(spark.boom, SPARK.pushFlare);
+  const tick = bossSound(SPARK.tick.name, { level: SPARK.tick.level });
+  window.setTimeout(tick, SPARK.tick.cut * 1000);
+  return true;
 }
 
 /** A new ride, or off the bike: all of it put back. (What's been taught stays.) */

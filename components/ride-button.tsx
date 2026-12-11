@@ -7,7 +7,7 @@ import { course, inLength, ZONES } from '@/lib/course';
 import { music, startMusic, toggleMuted } from '@/lib/music';
 import { pressRhythm } from '@/lib/rhythm';
 import { featureHere, pressGhost, ride, startAt } from '@/lib/ride';
-import { catchSpark, spark } from '@/lib/spark';
+import { catchSpark, pushSpark, spark } from '@/lib/spark';
 import { releaseTrace, startTrace, trace } from '@/lib/trace';
 
 // The hit areas for the bike's controls (drawn in the canvas): real, invisible <button>s kept over them each frame, so
@@ -321,6 +321,7 @@ export function RideButton() {
           if (f === 'surge') startTrace(e.clientX, e.clientY);
           else if (f === 'heartbeat') pressRhythm();
           else if (f === 'ghost') pressGhost();
+          else if (f === 'start') pushSpark();
         }}
         // Dragged back (down the screen, toward the rider): drawn back along its rail, the further the harder.
         onPointerMove={(e) => {

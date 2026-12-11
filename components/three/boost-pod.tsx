@@ -279,8 +279,8 @@ export function BoostPod({ env }: { env: Texture }) {
     const face = slider.current;
     const s = ride.boostScreen;
     const drawn = show.current > 0.7 && !!face;
-    // (Not a button in the green city: it's only drawn there, so nothing's to press or to keep in view for.)
-    s.shown = drawn && feature !== 'start';
+    // (Not a button in the green city till it's lit: dead, it's only drawn, so nothing's to press or to keep in view for.)
+    s.shown = drawn && (feature !== 'start' || spark.launched);
     if (face && drawn) {
       // (The camera's moved this frame, but its matrices only update when it renders.)
       state.camera.updateMatrixWorld();
