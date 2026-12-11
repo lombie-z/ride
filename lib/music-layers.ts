@@ -43,6 +43,9 @@ type Layer = {
   /** A part of the boss's, as its place in BOSS_PHASES; else -1. */
   phase: number;
   file: string;
+  /** As the manifest has it, and as it decoded (0 till it has): the same, at 48 kHz. */
+  frames: number;
+  decoded: number;
   times: number;
   gain: number;
   node: GainNode;
@@ -129,6 +132,8 @@ async function readManifest(ctx: AudioContext) {
         name: typeof name === 'string' ? name : '',
         ...what,
         file,
+        frames,
+        decoded: 0,
         times,
         gain: typeof gain === 'number' ? gain : 1,
         node,
@@ -169,6 +174,7 @@ function load(ctx: AudioContext, layer: Layer) {
     .catch(() => decode(ctx, `/audio/${layer.file}.m4a`))
     .then((buffer) => {
       layer.buffer = buffer;
+      layer.decoded = buffer.length;
       layer.fitted = false;
       // (Made to fit here, between frames, if its loop's length is known yet; else as it first starts.)
       const loop = musicVoice(layer.zone)?.buffer;
@@ -227,6 +233,8 @@ function start(ctx: AudioContext, layer: Layer, voice: Voice) {
   layer.offset = (tape - voice.from) % span;
   layer.from = tape;
   layer.run = voice.run;
+  // (Chrome starts a source at full speed on a whole frame of its buffer: joining a loop that isn't a whole number of frames long, the core's,
+  // it can land up to half a frame, 10 µs, out. Once, and it stays there.)
   source.start(layer.startTime, layer.offset);
   layer.node.gain.cancelScheduledValues(0);
   layer.node.gain.setValueAtTime(0, layer.startTime);

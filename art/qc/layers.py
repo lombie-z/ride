@@ -1,16 +1,18 @@
 """The music's layers (lib/music-layers.ts), measured: each layer's place against its loop from what's really playing (window.__music.probe, lib/music-probe.ts),
 and its gain as its context comes and goes. Needs the test set (art/audio/layers_test.py) for all but `empty`. Prints PASS or FAIL for each; the readings go to
 ride-qc-out/LAYERS-<run>/log.json.
-usage: python3.14 layers.py --run chrome|core|boss|empty [--port 3004] [--soak 180]
+usage: python3.14 layers.py --run chrome|core|boss|slows|real|empty [--port 3004] [--soak 180]
   chrome  a zone's layer and its boost's: the boost on and off, slow-time, the loop stopped and started again, the tab hidden and shown
   core    the lab's, then a door's joining in slow-time; then minutes at the door with another slow-time and a hide in them
   boss    a part's layer, the next part's taking over from it, and the ending's hush
-  empty   the manifest as committed: no layers, the music as it was"""
+  slows   ten slow-times in a row: whether anything creeps with each
+  real    the manifest that's in public/audio/layers, whatever's been recorded: each zone's layers decoded to their frames, up with their context at their gain, in time
+  empty   the manifest as committed: no layers, the music as it was, a stopped context back with a press"""
 import argparse, json, os, sys, time
 from playwright.sync_api import sync_playwright
 from browser import close_context, open_context, OUT_ROOT
 ap = argparse.ArgumentParser()
-ap.add_argument('--run', required=True, choices=['chrome', 'core', 'boss', 'empty']); ap.add_argument('--port', type=int, default=3004); ap.add_argument('--soak', type=float, default=180)
+ap.add_argument('--run', required=True, choices=['chrome', 'core', 'boss', 'slows', 'real', 'empty']); ap.add_argument('--port', type=int, default=3004); ap.add_argument('--soak', type=float, default=180)
 ap.add_argument('--rate', type=int, default=0, help='the audio context at this rate, not the device\'s: 44100 has every buffer resampled')
 A = ap.parse_args()
 out = os.path.join(OUT_ROOT, f'LAYERS-{A.run}' + (f'-{A.rate}' if A.rate else '')); os.makedirs(out, exist_ok=True)
@@ -35,7 +37,7 @@ with sync_playwright() as p:
     pg = ctx.pages[0]
     errors = []
     pg.on('pageerror', lambda e: errors.append(str(e)[:300]))
-    pg.on('console', lambda m: errors.append(m.text[:300]) if m.type in ('error', 'warning') and 'layer' in m.text.lower() else None)
+    pg.on('console', lambda m: errors.append(m.text[:300]) if m.type in ('error', 'warning') and ('layer' in m.text.lower() or 'AudioContext' in m.text) else None)
     pg.add_init_script(INIT)
     if A.rate: pg.add_init_script(f"const Real = window.AudioContext; window.AudioContext = function () {{ return new Real({{ sampleRate: {A.rate} }}); }};")
     t0 = time.time()
@@ -97,6 +99,98 @@ with sync_playwright() as p:
         check('the bar clock runs with the audio clock', abs((b - a) - (t2 - t1)) < .02, f'{a:.3f} -> {b:.3f} over {t2 - t1:.3f} s')
         slow(2); mid = state()['speed']; unslow()
         check('slow-time still drags the piece, and it comes back', mid < .6 and state()['speed'] == 1, f'speed {mid:.3f} then 1')
+        # As a device error leaves it: stopped, with the tab in view.
+        pg.evaluate("() => window.__music.context.suspend()"); time.sleep(.5); a = state()['state']
+        pg.mouse.move(640, 220); pg.mouse.down(); pg.mouse.up(); time.sleep(.8); b = state(); t1 = b['t']; time.sleep(.5)
+        check('a context stopped under it comes back with the next press', a == 'suspended' and b['state'] == 'running' and state()['t'] > t1, f"{a} -> {b['state']}")
+
+    if A.run == 'slows':
+        begin('?at=chrome&s=200&layers=test', 'window.__ride.ride.drive.cruise')
+        pg.wait_for_function("() => window.__music.layers.filter((l) => l.zone === 'chrome').every((l) => l.running)", timeout=30000); time.sleep(1.5)
+        probe('before any')
+        slips = []
+        for i in range(10):
+            slow(2.5); unslow(); found = probe(f'after slow-time {i + 1}')
+            z = [z for z in found if z['zone'] == 'chrome' and not z.get('skipped')]
+            slips.append([round(z[0]['clockMs'] * 1000, 3), round(max(abs(l['ms']) for l in z[0]['layers']) * 1000, 3)] if z else None)
+        log['slips'] = slips
+        print('SLIPS after each slow-time [loop against the tape, worst layer against its loop], microseconds:', slips, flush=True)
+        check('ten slow-times on, every layer within a frame of its loop', all(x and x[1] < 20.8 for x in slips), str([x and x[1] for x in slips]))
+
+    if A.run == 'real':
+        man = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'public', 'audio', 'layers', 'manifest.json')))['layers']
+        ids = lambda context: [l['id'] for l in man if l['context'] == context]
+        gain = {l['id']: l['gain'] for l in man}
+        LEVEL = {'green': 1.2, 'chrome': 1, 'hive': .82, 'desert': .88, 'core': .88}
+        seen = {}
+        def note():
+            for l in layers().values():
+                if l['loaded']: seen[l['id']] = [l['decoded'], l['frames']]
+        def running(want): pg.wait_for_function("(want) => want.every((i) => window.__music.layers.find((l) => l.id === i).running)", arg=want, timeout=60000)
+        def boost(zone, pin, context):
+            """Its boost on for two seconds and off: each of its layers up to its gain (the loop's level taken back out, under the loop's gain) and down again."""
+            want = ids(context)
+            if not want: return
+            running(want); time.sleep(1); note()
+            pg.evaluate(f"() => window.__pin('boost', {pin}, 1)")
+            up = trace(f'{context} on', want, 2)
+            pg.evaluate("() => window.__unpin('boost', 0)")
+            down = trace(f'{context} off', want, 5)
+            tops = [gain[i] / LEVEL[zone] for i in want]
+            ok = all(abs(at(up, 1.9, 1 + n) - top) < .04 * top and at(up, .3, 1 + n) > .6 * top and at(down, 1, 1 + n) > .2 * top and at(down, 4.8, 1 + n) < .04 * top for n, top in enumerate(tops))
+            check(f'{context}: {len(want)} up with the boost to gain / the loop\'s level, and out slowly', ok, ' | '.join(f"{i} wants {top:.3f}: " + show(up, 1 + n, .5) + ' then ' + show(down, 1 + n, 1) for n, (i, top) in enumerate(zip(want, tops))))
+            probe(f'{context}, after its boost', want)
+        ZONE = "window.__ride.ride.drive.cruise"
+        # The chrome city: its boost's layers, then minutes of them, for a layer of four loops to go round twice.
+        begin('?at=chrome&s=200', ZONE)
+        boost('chrome', "window.__ride.ride.drive, 'surge'", 'chrome:boost')
+        # (At a crawl, so the city doesn't run out under it.)
+        pg.evaluate("() => window.__pin('crawl', window.__ride.ride.drive, 'speed', 3)")
+        run0 = state()['voices'][1]['run']
+        did = set()
+        while state()['t'] < 2 * 4 * 20.22 + 8:
+            time.sleep(9); t = state()['t']
+            if t > 60 and 'slow' not in did: did.add('slow'); slow(3); unslow(); probe(f'chrome, {t:.0f} s in, after a slow-time', ids('chrome:boost'))
+            elif t > 115 and 'hide' not in did: did.add('hide'); hide(5); probe(f'chrome, {t:.0f} s in, after the tab\'s hidden and shown', ids('chrome:boost'))
+            else: probe(f'chrome, {t:.0f} s in', ids('chrome:boost'))
+        passes = [l['pass'] for pr in log['probes'] for z in pr['found'] for l in z.get('layers', []) if l['id'] == ids('chrome:boost')[0]]
+        s = state()
+        check('a layer of four loops went round twice, on the right pass each time, its loop never restarted', s['t'] > 2 * 4 * 20.22 and len(set(passes)) == 4 and s['voices'][1]['on'] and s['voices'][1]['run'] == run0, str(passes))
+        begin('?at=hive&s=200', ZONE)
+        boost('hive', "window.__ride.ride.drive, 'pump'", 'hive:boost')
+        begin('?at=desert&s=200', ZONE)
+        boost('desert', "window.__ride.ride.drive, 'fire'", 'desert:boost')
+        # The core: the lab's, the ghost's, then a door's.
+        begin('?at=core&s=3300', ZONE)
+        lab, door = ids('core:lab'), ids('door')
+        if lab:
+            running(lab); up = trace('lab in', lab, 4)
+            check('the lab\'s comes in', all(abs(at(up, 3.8, 1 + n) - gain[i] / LEVEL['core']) < .06 for n, i in enumerate(lab)), show(up, step=.5))
+        boost('core', "window.__ride.ride.ghost, 'amount'", 'core:boost')
+        if door:
+            pg.wait_for_function("() => window.__memory && window.__memory.memory.open", timeout=90000)
+            running(door); note(); up = trace('door in', door + lab, 5)
+            check('a door\'s comes in at its lock, clear of the loop\'s level, the lab\'s still up', all(abs(at(up, 4.8, 1 + n) - gain[i]) < .06 for n, i in enumerate(door)) and all(at(up, 4.8, 1 + len(door) + n) > .9 * gain[i] / LEVEL['core'] for n, i in enumerate(lab)), show(up, step=.5))
+            probe('at the door', door + lab)
+        ls = layers()
+        check('nothing of the boss\'s loaded on the road', not any(l['loaded'] for l in ls.values() if l['context'].startswith('boss')), '')
+        # The boss: the run's, then stage one's two, and both out as stage two takes over.
+        FULL = "() => { window.__pin('slow', window.__trace, 'slow', 1); window.__pin('slow2', window.__ride.rhythm, 'slow', 1); }"
+        for phase in ('run', 'one'):
+            want = ids(f'boss:{phase}')
+            if not want: continue
+            begin(f'?boss={phase}', f"window.__ride.boss.phase === '{phase}'")
+            running(want); pg.evaluate(FULL); pg.wait_for_function("() => window.__music.tape.speed === 1", timeout=20000); time.sleep(3.5); note()
+            ls = layers()
+            check(f'boss:{phase}: {len(want)} up at their gain, nothing else of the boss\'s', all(abs(ls[i]['gain'] - gain[i]) < .05 for i in want) and all(l['gain'] < .01 for i, l in ls.items() if l['context'].startswith('boss') and i not in want), str({i: round(ls[i]['gain'], 3) for i in want}))
+            probe(f'boss:{phase}', want)
+        if ids('boss:one'):
+            pg.evaluate("() => window.__ride.setPhase('two')")
+            x = trace('one out', ids('boss:one'), 3, every=.1)
+            check('stage one\'s go out in about a bar as the next part begins', all(at(x, 1.8, 1 + n) < .1 for n in range(len(ids('boss:one')))), ' '.join(f"{r[0]:.1f}:{r[1]:.2f}" for r in x[::4]))
+        log['decoded'] = seen
+        rate = pg.evaluate("() => window.__music.context.sampleRate")
+        check(f'all {len(man)} loaded, each decoded to its manifest\'s frames (context at {rate})', all(i in seen and seen[i][0] == seen[i][1] for i in gain), str({i: seen.get(i) for i in gain if i not in seen or seen[i][0] != seen[i][1]}))
 
     if A.run == 'chrome':
         Z, B = 'test-chrome', 'test-chrome-boost'
@@ -135,11 +229,12 @@ with sync_playwright() as p:
         probe('after starting again', [Z, B])
         hide(4)
         probe('after the tab\'s hidden and shown', [Z, B])
-        # And that the probe would know: the last source to join, run 1% fast for a fifth of a second, should read 2 ms ahead.
+        # And that the probe would know: a source run 1% fast for a fifth of a second should read 2 ms out. A layer, and it's that one against its loop; the loop, and it's every layer and the clock.
         pg.evaluate("() => { const m = window.__music, r = m.tape.rates[m.tape.rates.length - 1], t = m.context.currentTime + .1; r.setValueAtTime(1.01, t); r.setValueAtTime(1, t + .2); }")
         time.sleep(.8); found = pg.evaluate("() => window.__music.probe()")
         off = sorted(abs(l['ms']) for z in found for l in z.get('layers', []))
-        check('the probe sees a layer pushed 2 ms out', off and abs(off[-1] - 2) < .05 and all(o < .01 for o in off[:-1]), str([f"{l['id']} {l['ms']:+.4f}" for z in found for l in z.get('layers', [])]))
+        clock = max(abs(z['clockMs']) for z in found if not z.get('skipped'))
+        check('the probe sees a source pushed 2 ms out', off and abs(off[-1] - 2) < .05 and (all(o < .01 for o in off[:-1]) if clock < .01 else abs(clock - 2) < .05 and all(abs(o - 2) < .05 for o in off)), f'clock {clock:+.4f} ' + str([f"{l['id']} {l['ms']:+.4f}" for z in found for l in z.get('layers', [])]))
 
     if A.run == 'core':
         LAB, DOOR, BOOST = 'test-core-lab', 'test-door', 'test-core-boost'
