@@ -146,8 +146,8 @@ function dragTape(ctx: AudioContext, speed: number) {
   const eased = to + (tape.speed - to) * Math.exp(-(end - from) / ctx.sampleRate / TAPE.ease);
   const next = Math.abs(eased - to) < TAPE.settled ? to : Math.fround(eased);
   // (Each stretch says where it starts as well as where it ends: one put in after a stall would else reach back across the gap.)
-  // Seen once: a loop a fifth of a frame (4 µs) ahead of its layers after a slow-time, as if one source had sat out a block of the change. Ten
-  // slow-times in a row (art/qc/layers.py --run slows) add nothing to it, so it's left; one ConstantSourceNode into every rate would end it.
+  // Seen once: a loop a fifth of a frame (4 µs) ahead of its layers after a slow-time, as if one source had sat out a block of the change. It
+  // didn't come back in ten slow-times in a row (art/qc/layers.py --run slows), so it's left; one ConstantSourceNode into every rate would end it.
   for (let i = 0; i < tape.rates.length; i++) {
     tape.rates[i].setValueAtTime(tape.speed, from / ctx.sampleRate);
     tape.rates[i].linearRampToValueAtTime(next, end / ctx.sampleRate);

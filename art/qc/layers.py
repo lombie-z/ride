@@ -96,7 +96,7 @@ with sync_playwright() as p:
         check('no layers, and nothing running but the zones\' pieces', pg.evaluate(LAYERS) == [] and s['sources'] == sum(v['on'] for v in s['voices']), f"sources {s['sources']}, voices on {[v['on'] for v in s['voices']]}")
         check('nothing sent to a steady tape', pg.evaluate("() => window.__music.tape.count") <= 3 and s['speed'] == 1, f"points {pg.evaluate('() => window.__music.tape.count')}")
         a = pg.evaluate("() => window.__music.loopAt(1)"); t1 = state()['t']; time.sleep(3); b = pg.evaluate("() => window.__music.loopAt(1)"); t2 = state()['t']
-        check('the bar clock runs with the audio clock', abs((b - a) - (t2 - t1)) < .02, f'{a:.3f} -> {b:.3f} over {t2 - t1:.3f} s')
+        check('the bar clock runs with the audio clock', abs((b - a) - (t2 - t1)) < .02, f"{a:.3f} -> {b:.3f} over {t2 - t1:.3f} s, context {state()['state']}")
         slow(2); mid = state()['speed']; unslow()
         check('slow-time still drags the piece, and it comes back', mid < .6 and state()['speed'] == 1, f'speed {mid:.3f} then 1')
         # As a device error leaves it: stopped, with the tab in view.
@@ -121,6 +121,7 @@ with sync_playwright() as p:
         man = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'public', 'audio', 'layers', 'manifest.json')))['layers']
         ids = lambda context: [l['id'] for l in man if l['context'] == context]
         gain = {l['id']: l['gain'] for l in man}
+        if not man: sys.exit('nothing recorded: the manifest has no layers')
         LEVEL = {'green': 1.2, 'chrome': 1, 'hive': .82, 'desert': .88, 'core': .88}
         seen = {}
         def note():
@@ -220,7 +221,9 @@ with sync_playwright() as p:
         check('its loop stopped, so are its layers', not ls[Z]['running'] and not ls[B]['running'] and s['sources'] == sum(v['on'] for v in s['voices']) + sum(l['running'] for l in ls.values()), f"sources {s['sources']}")
         pg.wait_for_function("() => window.__music.layers.find((l) => l.id === 'test-green-boost').running", timeout=20000); time.sleep(1)
         # (1 / 1.2: under its loop's gain, the loop's level taken back out.)
-        check('the green city\'s follows the scroll\'s nudge', abs(layers()['test-green-boost']['gain'] - 1 / 1.2) < .03, f"{layers()['test-green-boost']['gain']:.3f}")
+        g = layers()['test-green-boost']; v = state()['voices'][0]['gain']
+        check('the green city\'s follows the scroll\'s nudge', abs(g['gain'] - 1 / 1.2) < .03, f"{g['gain']:.3f}")
+        check('and with its loop\'s gain over it, comes out at the manifest\'s gain (the master\'s after both)', abs(g['gain'] * v - g['manifestGain']) < .03 and abs(v - 1.2) < .03, f"{g['gain']:.3f} x {v:.3f} = {g['gain'] * v:.3f}, manifest {g['manifestGain']}")
         probe('the green city\'s', ['test-green-boost'])
         pg.evaluate("() => { window.__unpin('t', 1); window.__unpin('nudge', 0); }")
         pg.wait_for_function(f"() => window.__music.layers.filter((l) => l.zone === 'chrome').every((l) => l.running)", timeout=15000); time.sleep(1)
