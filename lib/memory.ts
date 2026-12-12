@@ -2,7 +2,7 @@
 // order, then twist (chromas swap, tiles move round the screen), then they want the order back. One line says what to hold on to, the
 // sigil or the chroma; the rest is worked out by playing, a wrong answer showing the tile that was wanted. What makes it fair: that one
 // thing is always readable on the tile, wherever it's gone, so there's nothing to guess. A round won moves on to the next, up the table
-// it was given; one wrong and the run's back to nothing.
+// it was given; one wrong and it's back a round: the last one won goes dark, not all of them.
 //
 // A pure state machine run by updateMemory(dt); components/memory-overlay.tsx draws it and feeds it presses. It knows nothing of the
 // ride: startMemory({ table, onWin, onLose }), or read memory.status.
@@ -455,8 +455,8 @@ function fail(pressed: number | null, wanted: number, slow: boolean) {
   m.strikes++;
   m.fails++;
   m.hintFlash = 0;
-  // (The run's gone, all of it: whatever they'd won goes dark at once.)
-  m.round = 0;
+  // (Back a round: the last one won goes dark, and that's the one to win again.)
+  m.round = Math.max(0, m.round - 1);
   m.fail = { pressed, wanted, slow };
   m.step = null;
   m.shake = 1;

@@ -4,8 +4,8 @@ import { LAB_DOOR, ride } from './ride';
 import { sections } from './sections';
 
 // The core's doors: each is a stop on its road and a memory lock (lib/memory.ts) to open it. The ride brakes to a halt in front of a
-// shut one (components/three/ride.tsx) and the game opens by itself; each win lights a segment of the door, a wrong answer puts them
-// all out, and with them all lit it opens and the ride goes on. Everything about a door is in the table below. They're drawn by
+// shut one (components/three/ride.tsx) and the game opens by itself; each win lights a segment of the door, a wrong answer puts the
+// last of them out, and with them all lit it opens and the ride goes on. Everything about a door is in the table below. They're drawn by
 // components/three/core-doors.tsx (the lab's own leaves by components/three/zone-city.tsx) and each has its look in the overlay
 // (components/memory-overlay.tsx). Shut again on a new ride.
 

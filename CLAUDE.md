@@ -90,7 +90,7 @@ sky and light over TRANSITION_LEAD before it to TRANSITION_TAIL after, the bike'
 A city's RoadPath can carry `heights` (the desert's, from art/build-city4.py: where a dune crosses the road): the ride
 goes up them and flies off their crests (components/three/ride.tsx, lib/ride.ts JUMP).
 
-The core's road stops at its shut doors (lib/doors.ts DOORS, the gate, the lab's, the tunnel's bulkhead, the chamber's mouth): the ride brakes to a halt, even as the ghost, and the door's game opens by itself. Each win in an unbroken run lights a segment; all lit, it opens and the ride goes on. Shut again on a new ride.
+The core's road stops at its shut doors (lib/doors.ts DOORS, the gate, the lab's, the tunnel's bulkhead, the chamber's mouth): the ride brakes to a halt, even as the ghost, and the door's game opens by itself. Each win lights a segment, a wrong answer puts the last one out; all lit, it opens and the ride goes on. Shut again on a new ride.
 
 Three times on the hive's road (lib/portal.ts PORTALS) a tower stands across it and the road ends in the black of its lancet opening: the
 bike rides in, falls for a few seconds through the dark past eyes (the camera on one layer: the world's not drawn at all), and comes out of a hole high in another tower down the road, landing on it. `?noportal` leaves them out.
