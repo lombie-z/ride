@@ -2,7 +2,7 @@
 // (components/boss-cue-overlay.tsx, after the memory lock's cue in components/memory-overlay.tsx). Safe to call from anywhere, any number of times: a word already shown does nothing.
 // Words queue, so two in a row don't overlap. No instructions beyond the word: that's the point.
 
-export type BossCueWord = 'FOLLOW' | 'FIRE' | 'TASER' | 'TAKE' | 'RAM' | 'BREAK' | 'HEAT';
+export type BossCueWord = 'FOLLOW' | 'FIRE' | 'TASER' | 'TAKE' | 'RAM' | 'BREAK';
 
 /** Seconds a cue's up, and how long its band takes to open and to shut. */
 export const CUE_SECONDS = 1.5;

@@ -1489,8 +1489,6 @@ function update(dt: number, u: number) {
   if (fight.stage === 'two') {
     const p = fight.pointer;
     updateMetal(dt, window.innerWidth, window.innerHeight, { x: p.x, y: p.y, held: p.down || p.space, touch: p.touch });
-    // (The first time the taser's past half: one word, which the screen's own heat then says again each time.)
-    if (metal.heat > 0.5) bossCue('HEAT');
     if (metal.slow < 0.995) rhythm.slow = Math.min(rhythm.slow, metal.slow);
     loops.arcs?.level(metal.arcing ? 0.7 : metal.sputter ? 0.16 : fight.foe === 'altar' ? 0.5 : 0.05);
     if (metal.boiled) bossSound(some('taser-crackle-1', 'taser-crackle-2'), { level: 0.55 });
