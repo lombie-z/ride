@@ -4,7 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import { type Camera, Euler, type Group, Matrix4, Object3D, Quaternion, Vector3, type WebGLRenderer } from 'three';
 import { drawHud } from '@/components/boss-hud';
-import { disposeLiquid, drawShield, liquidAlive } from '@/components/boss-metal';
+import { disposeLiquid, drawHeatOver, drawShield, liquidAlive } from '@/components/boss-metal';
 import { installHeatKeys } from '@/components/heat-looks';
 import { PIXEL } from '@/components/trace-looks/shared';
 import { boss } from '@/lib/boss';
@@ -84,6 +84,8 @@ export function BossFight() {
     hudEl: null as HTMLCanvasElement | null,
     fine: null as CanvasRenderingContext2D | null,
     fineEl: null as HTMLCanvasElement | null,
+    heat: null as CanvasRenderingContext2D | null,
+    heatEl: null as HTMLCanvasElement | null,
     sparkIn: 0,
     arcIn: 0,
     bigIn: 2,
@@ -179,9 +181,20 @@ export function BossFight() {
     document.body.append(fine);
     s.fineEl = fine;
     s.fine = fine.getContext('2d');
+    // The taser's heat, over the shield: as coarse as the HUD.
+    const heat = document.createElement('canvas');
+    heat.setAttribute('aria-hidden', 'true');
+    heat.className = 'pointer-events-none fixed inset-0 z-[13] h-full w-full [image-rendering:pixelated]';
+    heat.style.display = 'none';
+    document.body.append(heat);
+    s.heatEl = heat;
+    s.heat = heat.getContext('2d');
     return () => {
       el.remove();
       fine.remove();
+      heat.remove();
+      s.heat = null;
+      s.heatEl = null;
       disposeLiquid();
       s.fine = null;
       s.fineEl = null;
@@ -213,6 +226,7 @@ export function BossFight() {
     const near = boss.phase === 'run' || boss.phase === 'armoury' || live;
     if (s.hudEl) s.hudEl.style.display = live ? 'block' : 'none';
     if (s.fineEl) s.fineEl.style.display = fight.stage === 'two' ? 'block' : 'none';
+    if (s.heatEl) s.heatEl.style.display = fight.stage === 'two' ? 'block' : 'none';
 
     // Loaded along the run, one thing at a time; the shrine then the copy. Gone once stage two's over.
     if (near && !s.fx) {
@@ -317,6 +331,13 @@ export function BossFight() {
       markHim(s, g, camera);
       drawHud(s.hud, w, h, s.mark, performance.now() / 1000);
       if (fight.stage === 'two' && s.fine && s.fineEl) drawShield(s.fine, s.fineEl, performance.now() / 1000);
+      if (fight.stage === 'two' && s.heat && s.heatEl) {
+        if (s.heatEl.width !== w || s.heatEl.height !== h) {
+          s.heatEl.width = w;
+          s.heatEl.height = h;
+        }
+        drawHeatOver(s.heat, w, h, performance.now() / 1000);
+      }
     }
     if (fight.stage !== 'two' && liquidAlive()) disposeLiquid();
   });

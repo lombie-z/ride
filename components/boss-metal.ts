@@ -116,8 +116,6 @@ export function drawMetal(g: G, w: number, h: number, now: number) {
   }
   drawTaser(g, scale, now);
   drawBeat(g, scale);
-  drawHeatLabel(g, now);
-  heatUi(g, w, h, now);
   if (fight.mode !== 'metal' && metal.heat <= 0) return;
   const p = fight.pointer;
   const finger = byFinger();
@@ -291,6 +289,13 @@ function drawRim(g: G, w: number, h: number, rgb: string, k: number, alpha: numb
     g.fillRect(o, o + step, step, h - o * 2 - step * 2);
     g.fillRect(w - o - step, o + step, step, h - o * 2 - step * 2);
   }
+}
+
+/** The taser's heat, on a canvas of its own over the shield's: its words aren't to be hidden behind the dome. */
+export function drawHeatOver(g: G, w: number, h: number, now: number) {
+  g.clearRect(0, 0, w, h);
+  drawHeatLabel(g, now);
+  heatUi(g, w, h, now);
 }
 
 /** The taser's heat as the look that's showing draws it: the plain one's `drawHeat` below, or one of components/heat-looks/. */
