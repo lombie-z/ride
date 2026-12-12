@@ -26,7 +26,7 @@ export function TraceOverlay() {
       move(e);
     };
     const up = () => {
-      if (trace.teaching) trace.down = false;
+      if (trace.teaching && !trace.hover) trace.down = false;
     };
     window.addEventListener('pointermove', move, { capture: true, passive: true });
     window.addEventListener('pointerdown', down, { capture: true, passive: true });

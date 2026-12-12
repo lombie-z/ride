@@ -1,3 +1,4 @@
+import { lesson } from '@/components/ghost-pointer';
 import { course } from './course';
 import { smoothstep } from './journey';
 import { memory } from './memory';
@@ -316,7 +317,7 @@ export function updateMusic(dt: number) {
   }
 
   // Time slowed to teach a boost, the music slows and sinks with it, like a tape dragging. As data, in the core's boost, it's far away.
-  const slow = Math.min(rhythm.slow, trace.slow);
+  const slow = Math.min(rhythm.slow, trace.slow, lesson.slow);
   dragTape(context, 0.4 + 0.6 * slow);
   // (And falling through one of the hive's holes, lib/portal.ts; and a little, stopped at a door's memory lock, so its notes carry.)
   const ghost = Math.max(ride.ghost.amount, portal.muffle, memory.haze * 0.8);

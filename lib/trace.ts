@@ -1,20 +1,25 @@
 import { ride } from './ride';
 
 // The chrome city's boost: a press of the rocket sends a point out from it, trailing behind it, wandering over the view; keep
-// the pointer on the point and hold on, and the surge builds toward its full speed the longer it's kept up. Fall off it or
-// let go, and it's over (components/trace-overlay.tsx draws it, in one of components/trace-looks; components/ride-button.tsx
-// feeds the pointer). The first ever, time slows nearly to a stop and the point only moves while it's being traced, waiting
-// if it isn't.
+// the pointer on the point, and the surge builds toward its full speed the longer it's kept up. Fall off it, and it's over
+// (components/trace-overlay.tsx draws it, in one of components/trace-looks; components/ride-button.tsx feeds the pointer).
+// A mouse or a trackpad only has to follow (`hover`: holding a button down while moving is hard on a trackpad, and the point
+// asks nothing of the button); a finger holds on, and letting go ends it. The first ever, time slows nearly to a stop and the
+// point only moves while it's being traced, waiting if it isn't.
+// (The numbers here are the chrome city's, the first game there is: looser than the boss's, lib/boss-fight.ts LOCK_TUNE.)
 
 export const TRACE = {
   /** How long it takes to build to full speed (s). */
   build: 11,
   /** How far off the point the pointer can be, as a share of the view's shorter side (and tighter once it's built). */
-  reach: 0.1,
-  tight: 0.075,
-  /** How long off it before it's lost (s); and how long at the start to catch it. */
-  grace: 0.28,
+  reach: 0.14,
+  tight: 0.105,
+  /** How long off it before it's lost (s: a hand lifted to move it along a trackpad is off it that long); and how long at the start to catch it. */
+  grace: 0.8,
   start: 0.5,
+  /** How fast the point goes along its way, and how much faster once it's built. */
+  pace: 0.4,
+  quicken: 0.3,
   /** The trail's length (s). */
   trail: 2,
 };
@@ -34,6 +39,8 @@ export const trace = {
   slow: 1,
   /** The press is held. */
   down: false,
+  /** Following's enough, no button held: a mouse or a trackpad in the chrome city. */
+  hover: false,
   /** How fast the point's going along its way now: eased, so it gathers pace. */
   pace: 0,
   t: 0,
@@ -78,11 +85,12 @@ export function traceReach(built: number, teaching: boolean) {
   return Math.min(window.innerWidth, window.innerHeight) * (teaching ? 0.14 : TRACE.reach + (TRACE.tight - TRACE.reach) * built);
 }
 
-export function startTrace(x: number, y: number, px = x, py = y) {
+export function startTrace(x: number, y: number, px = x, py = y, hover = false) {
   const r = trace;
   if (r.active) return;
   Object.assign(r, {
     active: true,
+    hover,
     teaching: !r.taught,
     down: true,
     pace: 0,
@@ -109,8 +117,9 @@ export function startTrace(x: number, y: number, px = x, py = y) {
   ride.drive.cruise = true;
 }
 
-/** The press let go: over, unless it's still being taught: then it waits to be taken up again. */
+/** The press let go: over, unless it's still being taught: then it waits to be taken up again. (Nothing, where following's enough.) */
 export function releaseTrace() {
+  if (trace.hover) return;
   if (trace.teaching) trace.down = false;
   else endTrace();
 }
@@ -148,7 +157,7 @@ export function updateTrace(dt: number, allowed: boolean) {
   const traced = r.on && r.down;
   r.t += r.teaching ? (traced ? dt * 0.3 : 0) : dt;
   // (Quickening as it builds; a smooth wander over the upper part of the view, clear of the bike.)
-  const pace = r.teaching ? (traced ? 0.11 : 0) : 0.5 + 0.55 * built;
+  const pace = r.teaching ? (traced ? 0.11 : 0) : TRACE.pace + TRACE.quicken * built;
   r.pace += (pace - r.pace) * Math.min(1, dt * (pace > r.pace ? 1.2 : 8));
   r.along += dt * r.pace;
   const a = r.along;

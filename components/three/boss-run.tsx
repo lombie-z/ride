@@ -22,7 +22,7 @@ import {
   Vector3,
   type WebGLRenderer,
 } from 'three';
-import { drawGhostPointer, drawGhostPress, fingerPoints, GHOST_CLICK, ghostTurn } from '@/components/ghost-pointer';
+import { drawGhostPointer, drawGhostPress, fingerPoints, GHOST_CLICK, ghostTurn, showLesson } from '@/components/ghost-pointer';
 import { type BossView, boss, bossGroup, bossScene, definePhase, PHASE_TABLE, showGroup } from '@/lib/boss';
 import { bossSound, preloadBossSound } from '@/lib/boss-audio';
 import { bossCue } from '@/lib/boss-cue';
@@ -1225,6 +1225,8 @@ function makeHint() {
       const y = (b.shown ? b.y : window.innerHeight * 0.84) / k;
       const turn = ghostTurn(run.hint, x - 60 / k, y - 70 / k, x, y, 14, GHOST_CLICK);
       if (!turn) return;
+      // (The run's slowed for the first door by its own speed: TEACH.)
+      showLesson(turn.x * k, turn.y * k, x * k, y * k, 1);
       drawGhostPress(g, turn.x, turn.y, turn.since);
       drawGhostPointer(g, turn.x, turn.y, turn.pose, 0.92 * turn.alpha, fingerPoints(), '#ffeed6');
     },

@@ -7,8 +7,9 @@ import { course, inLength, ZONES } from '@/lib/course';
 import { music, startMusic, toggleMuted } from '@/lib/music';
 import { pressRhythm } from '@/lib/rhythm';
 import { featureHere, pressGhost, ride, startAt } from '@/lib/ride';
+import { cancelSling, SLING, sling, slingDrag } from '@/lib/sling';
 import { catchSpark, lampAt, pressPod, spark } from '@/lib/spark';
-import { releaseTrace, startTrace, trace } from '@/lib/trace';
+import { endTrace, releaseTrace, startTrace, trace } from '@/lib/trace';
 
 // The hit areas for the bike's controls (drawn in the canvas): real, invisible <button>s kept over them each frame, so
 // they're clickable, focusable and announced. From the landing the first covers the whole bike, and clicking gets on: the
@@ -70,7 +71,13 @@ export function RideButton() {
   // Let go of a draw: far enough back, it launches (as hard as it was drawn); not, it just slides home.
   const letGo = (launch: boolean) => {
     const drive = ride.drive;
-    if (press.current?.dragging && launch && drive.pull > 0.12) drive.release = drive.pull;
+    const p = press.current;
+    // (The ghost's own draw isn't theirs to let go of: lib/sling.ts.)
+    if (!p && sling.teach >= 0) return;
+    if (p?.dragging && launch && drive.pull > 0.12) {
+      drive.release = drive.pull;
+      sling.taught = true;
+    } else if (p && launch && feature() === 'slingshot') sling.nudge = SLING.nudge;
     drive.pull = 0;
     press.current = null;
     drive.boosting = false;
@@ -243,7 +250,7 @@ export function RideButton() {
         if (f === 'surge') {
           // (Followed with the pointer wherever it already is.)
           const b = ride.boostScreen;
-          startTrace(b.x, b.y, ride.pointer?.x ?? b.x, ride.pointer?.y ?? b.y);
+          startTrace(b.x, b.y, ride.pointer?.x ?? b.x, ride.pointer?.y ?? b.y, true);
         } else if (f === 'heartbeat') pressRhythm();
         else if (f === 'ghost') pressGhost();
         else if (f === 'slingshot') {
@@ -336,11 +343,15 @@ export function RideButton() {
         aria-label="Boost"
         onPointerDown={(e) => {
           press.current = { x: e.clientX, y: e.clientY, dragging: false };
+          cancelSling();
           // (Kept on the button while it's dragged off it.)
           e.currentTarget.setPointerCapture(e.pointerId);
           const f = feature();
-          if (f === 'surge') startTrace(e.clientX, e.clientY);
-          else if (f === 'heartbeat') pressRhythm();
+          // (A mouse or a trackpad only has to follow it, and a second press lets it go; a finger holds on.)
+          if (f === 'surge') {
+            if (trace.active && trace.hover && !trace.teaching) endTrace();
+            else startTrace(e.clientX, e.clientY, e.clientX, e.clientY, e.pointerType !== 'touch');
+          } else if (f === 'heartbeat') pressRhythm();
           else if (f === 'ghost') pressGhost();
           else if (f === 'start') pressPod();
         }}
@@ -352,7 +363,7 @@ export function RideButton() {
           if (!p || feature() !== 'slingshot') return;
           const back = e.clientY - p.y;
           if (!p.dragging && back > 8 && back > Math.abs(e.clientX - p.x)) p.dragging = true;
-          if (p.dragging) ride.drive.pull = Math.min(1, Math.max(0, back / Math.max(80, window.innerHeight * 0.16)));
+          if (p.dragging) ride.drive.pull = Math.min(1, Math.max(0, back / slingDrag(p.y)));
         }}
         onPointerUp={() => letGo(true)}
         onPointerCancel={() => letGo(false)}

@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { lesson } from '@/components/ghost-pointer';
 import { type BossPhase, type BossView, boss, definePhase, restartPhase, roundWreck as riderRoundWreck, setPhase, showGroup, TASER_VIEW } from './boss';
 import { bossSound, preloadBossSound } from './boss-audio';
 import { bossCue } from './boss-cue';
@@ -1176,7 +1177,7 @@ function pose() {
   fight.roll = roll;
 }
 
-const LOCK_TUNE = { reach: 0.135, tight: 0.1, grace: 0.5, build: 7 };
+const LOCK_TUNE = { reach: 0.135, tight: 0.1, grace: 0.5, build: 7, pace: 0.5, quicken: 0.55 };
 let traceWas: typeof LOCK_TUNE | null = null;
 let traceRetry = 0;
 let traceHeld = false;
@@ -1218,7 +1219,7 @@ function begin(stage: StageId, why: 'start' | 'advance' | 'restart') {
     trace.py = ride.pointer.y;
   }
   if (!traceWas) {
-    traceWas = { reach: TRACE.reach, tight: TRACE.tight, grace: TRACE.grace, build: TRACE.build };
+    traceWas = { reach: TRACE.reach, tight: TRACE.tight, grace: TRACE.grace, build: TRACE.build, pace: TRACE.pace, quicken: TRACE.quicken };
     traceLookWas = trace.look;
     Object.assign(TRACE, LOCK_TUNE);
   }
@@ -1320,7 +1321,7 @@ function update(dt: number, u: number) {
   const T = tune();
   lastU = u;
   // (His time's the ride's: what stops it to teach a boost stops him too.)
-  const slowed = dt * Math.min(rhythm.slow, trace.slow);
+  const slowed = dt * Math.min(rhythm.slow, trace.slow, lesson.slow);
   fight.modeT += dt;
   modeFrames++;
   fight.flash = Math.max(0, fight.flash - dt * 2.6);

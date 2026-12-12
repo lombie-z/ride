@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { GHOST_CLICK } from '@/components/ghost-pointer';
+import { GHOST_CLICK, lesson } from '@/components/ghost-pointer';
 import { bossSound, preloadBossSound } from './boss-audio';
 import { ride, startAt } from './ride';
 
@@ -223,9 +223,11 @@ export function updateSpark(dt: number, riding: boolean, ready: boolean) {
   spark.on = sparksOn && riding && !spark.launched;
   const drive = ride.drive;
   const now = drive.time;
+  // (The sparks fly at the ride's pace, slowed while the ghost's showing a move; the ghost's own clocks below run in real time.)
+  const play = dt * lesson.slow;
   for (const f of spark.flights) {
     if (!f.live) continue;
-    f.t += dt;
+    f.t += play;
     if (!f.landed && f.t >= f.dur) land(f);
     // (Its streak runs on into the pod a moment after it's landed.)
     if (f.t >= f.dur * (1 + SPARK.trail)) f.live = false;

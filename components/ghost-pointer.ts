@@ -126,3 +126,55 @@ export function drawGhostPress(g: G, x: number, y: number, since: number) {
   g.globalAlpha = 1;
   return true;
 }
+
+// A lesson: while the ghost's showing a move, the ride runs slow and the view's dimmed but for where the ghost and what it's after are, so there's
+// one thing to look at and time to see it. Whoever draws a ghost says so each frame (`showLesson`); components/three/ride.tsx runs it on and slows
+// by `lesson.slow` (the music and the boss's fight too); components/lesson-veil.tsx dims.
+
+export const LESSON = {
+  /** How slow the ride runs for one (of its speed), unless whoever's showing it has its own slowing. */
+  slow: 0.22,
+  /** How dark the rest of the view goes (0 to 1). */
+  dim: 0.62,
+  /** The clear patch round what's being shown, as a share of the view's shorter side; the ghost's own is this much of it. */
+  clear: 0.17,
+  ghost: 0.6,
+};
+
+export const lesson = {
+  /** When it was last said to be showing (performance.now), and how slow it asked for. */
+  at: -1e9,
+  want: 1,
+  /** How much it's showing (0 to 1, eased), and how fast the ride's let run. */
+  on: 0,
+  slow: 1,
+  /** The ghost, and what it's after, on screen (CSS px). */
+  x: 0,
+  y: 0,
+  tx: 0,
+  ty: 0,
+};
+
+/** A ghost's being drawn this frame, at (x, y), after what's at (tx, ty), CSS px. `slow`: how slow the ride should run for it (1: it has its own slowing, or wants none). */
+export function showLesson(x: number, y: number, tx: number, ty: number, slow: number = LESSON.slow) {
+  const l = lesson;
+  // (Coming up, it's there at once; showing already, it follows.)
+  const k = l.on < 0.05 ? 1 : 0.35;
+  l.x += (x - l.x) * k;
+  l.y += (y - l.y) * k;
+  l.tx += (tx - l.tx) * k;
+  l.ty += (ty - l.ty) * k;
+  l.at = performance.now();
+  l.want = slow;
+}
+
+/** Runs it on (dt: the frame's real time). */
+export function updateLesson(dt: number) {
+  const l = lesson;
+  // (A ghost drawn within the last few frames: the overlays draw on their own clocks.)
+  const showing = performance.now() - l.at < 140;
+  l.on += ((showing ? 1 : 0) - l.on) * Math.min(1, dt * (showing ? 8 : 4.5));
+  if (l.on < 0.004) l.on = 0;
+  l.slow += ((showing ? l.want : 1) - l.slow) * Math.min(1, dt * (showing ? 6 : 2.4));
+  if (l.slow > 0.997) l.slow = 1;
+}

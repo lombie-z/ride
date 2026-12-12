@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useState } from 'react';
 import { BossCredits } from '@/components/boss-credits';
 import { BossCueOverlay } from '@/components/boss-cue-overlay';
+import { LessonVeil } from '@/components/lesson-veil';
 import { LoadingScreen } from '@/components/loading-screen';
 import { MemoryOverlay } from '@/components/memory-overlay';
 import { RhythmOverlay } from '@/components/rhythm-overlay';
@@ -33,6 +34,7 @@ export function Journey() {
       <JourneyCanvas onReady={onReady} onProgress={onProgress} />
       {ready && <SmoothScroll />}
       {ready && <Ticket hidden={!landed} />}
+      {ready && <LessonVeil />}
       {ready && <RhythmOverlay />}
       {ready && <TraceOverlay />}
       {ready && <SparkOverlay />}

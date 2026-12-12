@@ -3,6 +3,7 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { AdditiveBlending, BufferAttribute, BufferGeometry, DynamicDrawUsage, Mesh, type PerspectiveCamera, ShaderMaterial, Vector3 } from 'three';
+import { lesson } from '@/components/ghost-pointer';
 import { devFlag, isLightDevice, smoothstep } from '@/lib/journey';
 import { CRUISE, ride, road } from '@/lib/ride';
 import { SPARK, shedSpark, spark, sparkReady, sparksOn } from '@/lib/spark';
@@ -383,7 +384,8 @@ export function StreetRiders() {
   };
 
   useFrame(({ camera, gl, size }, delta) => {
-    const dt = Math.min(delta, 0.1);
+    // (At the ride's pace: slowed while the ghost pointer's showing a move.)
+    const dt = Math.min(delta, 0.1) * lesson.slow;
     const drive = ride.drive;
     const tr = ride.transition;
     const s = drive.s;
@@ -580,7 +582,7 @@ export function StreetRiders() {
 }
 
 /**
- * The rider that's next to shed a spark by itself, this frame: where its head is on screen (for the ghost's tap, which takes it at once), and whether
+ * The rider that's next to shed a spark by itself, this frame: where its lamp is on screen (for the ghost's tap, which takes it at once), and whether
  * it's been in view long enough or gone far enough on (a hang, leaving) to let it go. Returns whether it shed.
  */
 function offer(r: Rider, rel: number, leaving: boolean, at: Vector3, cam: PerspectiveCamera, w: number, h: number, dt: number) {
@@ -591,8 +593,9 @@ function offer(r: Rider, rel: number, leaving: boolean, at: Vector3, cam: Perspe
   const inView = head.z < 1 && x > 8 && x < w - 8 && y > 8 && y < h - 8 && rel >= SPARK.window[0] && rel <= SPARK.window[1];
   t.live = inView;
   if (inView) r.seen += dt;
-  t.x = x;
-  t.y = y;
+  // (The ghost points at its lamp, the red that's the spark, where that was on screen last frame; its head if the lamp's not been seen.)
+  t.x = r.had ? r.sx : x;
+  t.y = r.had ? r.sy : y;
   t.r = SPARK.tapRadius;
   t.hang = r.kind === 'hang' && !leaving;
   t.left = Math.max(0, Math.min(SPARK.offer - r.seen, r.kind === 'hang' ? r.holdFor + 1.6 - r.age : SPARK.offer));

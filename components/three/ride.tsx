@@ -16,6 +16,7 @@ import {
   SpriteMaterial,
   Vector3,
 } from 'three';
+import { lesson, updateLesson } from '@/components/ghost-pointer';
 import { askToRideOn, boss, bossScene, resetBoss, restartPhase, setPhase, updateBoss } from '@/lib/boss';
 import { course, courseCurve, groundAt, inLength, legIndexAt, placeAfter, resetCourse, rollAt, surfaceAt, ZONES } from '@/lib/course';
 import { doorState, doorStop, resetDoors, updateDoors } from '@/lib/doors';
@@ -54,8 +55,9 @@ import {
 } from '@/lib/ride';
 import { chooseRamp, nextSplit, relayLine, ringAt, ring as roadRing } from '@/lib/ring';
 import { boostCapAt, cruiseAt, heldAt, SURFACE, sectionAt, sectionLook, sections } from '@/lib/sections';
+import { sling, updateSling } from '@/lib/sling';
 import { resetSpark, SPARK, spark, sparksOn, updateSpark } from '@/lib/spark';
-import { trace, updateTrace } from '@/lib/trace';
+import { TRACE, trace, updateTrace } from '@/lib/trace';
 import { AT } from './bike';
 import { pillGlyphs } from './pill-glyph';
 
@@ -137,6 +139,9 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
         spark,
         SPARK,
         road,
+        lesson,
+        sling,
+        TRACE,
       };
     if (process.env.NODE_ENV === 'development') (window as unknown as { __trace?: unknown }).__trace = trace;
     const dt = Math.min(delta, 1 / 20);
@@ -230,13 +235,16 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
     const here = course.legs[ride.zone];
     const closing = tr.placed && !!here.in && here.at + inLength(here) - drive.s < (rhythm.teaching || trace.teaching ? 250 : 80);
     updateRhythm(dt, ride.mounted && feature === 'heartbeat' && drive.cruise && !tr.arrived && !closing);
-    // (The hive's circles and the chrome city's trace can each slow the ride right down, to show what's wanted.)
-    const step = dt * Math.min(rhythm.slow, trace.slow);
+    // (The hive's circles and the chrome city's trace can each slow the ride right down, to show what's wanted; and so does any ghost pointer showing a move: components/ghost-pointer.ts.)
+    updateLesson(dt);
+    const step = dt * Math.min(rhythm.slow, trace.slow, lesson.slow);
     updateGhost(dt);
     if (ghostLocked()) cutGhost();
     updateDoors(dt);
     updateBoss(dt);
     updateTrace(dt, ride.mounted && ride.mount > 0.95 && feature === 'surge' && drive.cruise && !tr.arrived && !closing);
+    // (The desert's slingshot, shown by the ghost pointer: lib/sling.ts.)
+    updateSling(dt, ride.mounted && ride.mount > 0.95 && feature === 'slingshot' && drive.cruise && !tr.arrived && !closing && ride.boostScreen.shown);
     const ghost = feature === 'ghost' ? ride.ghost.kick : 0;
     // A boost belongs to the zone it's used in: into the next, it's cut off, the bike shedding the speed quickly.
     if (feature !== featureWas) {

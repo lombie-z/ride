@@ -2,7 +2,7 @@
 
 import { UnifrakturCook } from 'next/font/google';
 import { useEffect, useRef } from 'react';
-import { drawGhostPointer, drawGhostPress, fingerPoints, GHOST_CLICK, ghostTurn } from '@/components/ghost-pointer';
+import { drawGhostPointer, drawGhostPress, fingerPoints, GHOST_CLICK, ghostTurn, showLesson } from '@/components/ghost-pointer';
 import { lookFromParam, RHYTHM_LOOKS } from '@/components/rhythm-looks';
 import { clamp, PIXEL, type RhythmFrame, type Stare, TEXT_SCALE } from '@/components/rhythm-looks/shared';
 import { type Circle, pressRhythm, RHYTHM, rhythm, runCount, SIGILS } from '@/lib/rhythm';
@@ -255,6 +255,8 @@ export function RhythmOverlay() {
         // (On its lower half: the number's to be read.)
         const turn = ghostTurn(now, from.x * k, from.y * k, first.x * k, (first.y + r * 0.45) * k, r * k, GHOST_CLICK);
         if (turn) {
+          // (The circles slow the ride themselves while the first's taught: lib/rhythm.ts.)
+          showLesson((turn.x / k) * PIXEL, (turn.y / k) * PIXEL, first.x * PIXEL, first.y * PIXEL, 1);
           drawGhostPress(text, turn.x, turn.y, turn.since);
           drawGhostPointer(text, turn.x, turn.y, turn.pose === 'move' ? 'over' : turn.pose, 0.92 * turn.alpha, fingerPoints(), '#ffeed6');
         }
