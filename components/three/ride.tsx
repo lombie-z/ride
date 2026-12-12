@@ -22,9 +22,10 @@ import { course, courseCurve, groundAt, inLength, legIndexAt, placeAfter, resetC
 import { doorState, doorStop, resetDoors, updateDoors } from '@/lib/doors';
 import { isLightDevice, journey, smoothstep } from '@/lib/journey';
 import { updateLook } from '@/lib/look';
-import { closeMemory } from '@/lib/memory';
+import { closeMemory, memory } from '@/lib/memory';
 import { updateMusic } from '@/lib/music';
 import { updateLayers } from '@/lib/music-layers';
+import { podHint, updatePodHint } from '@/lib/pod-hint';
 import { portal, updatePortal } from '@/lib/portal';
 import { heartPeriod, rhythm, updateRhythm } from '@/lib/rhythm';
 import {
@@ -142,6 +143,7 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
         lesson,
         sling,
         TRACE,
+        podHint,
       };
     if (process.env.NODE_ENV === 'development') (window as unknown as { __trace?: unknown }).__trace = trace;
     const dt = Math.min(delta, 1 / 20);
@@ -245,6 +247,25 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
     updateTrace(dt, ride.mounted && ride.mount > 0.95 && feature === 'surge' && drive.cruise && !tr.arrived && !closing);
     // (The desert's slingshot, shown by the ghost pointer: lib/sling.ts.)
     updateSling(dt, ride.mounted && ride.mount > 0.95 && feature === 'slingshot' && drive.cruise && !tr.arrived && !closing && ride.boostScreen.shown);
+    // (And a rocket never pressed in a zone whose game waits on it, pointed out: lib/pod-hint.ts.)
+    updatePodHint(
+      dt,
+      (feature === 'surge' || feature === 'heartbeat' || feature === 'ghost') &&
+        ride.mounted &&
+        ride.mount > 0.95 &&
+        drive.cruise &&
+        drive.speed > 5 &&
+        !tr.arrived &&
+        !closing &&
+        ride.boostScreen.shown &&
+        !boss.phase &&
+        !memory.open &&
+        !trace.active &&
+        !rhythm.active &&
+        portal.state !== 'fall' &&
+        (feature !== 'ghost' || (ride.ghost.state === 'ready' && !ghostLocked())),
+      feature
+    );
     const ghost = feature === 'ghost' ? ride.ghost.kick : 0;
     // A boost belongs to the zone it's used in: into the next, it's cut off, the bike shedding the speed quickly.
     if (feature !== featureWas) {

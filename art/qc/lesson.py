@@ -6,6 +6,7 @@
     a tap on the rocket, and a drag up it, each bring the ghost back; a drag down and let go launches, and that's the last of the ghost. (e) on a phone.
 (g) the green city's first spark: while the ghost's showing it the ride's slowed and the view dimmed, and both come back after.
 (b) `?boss=one`: the boss's trace keeps its own numbers, and holds (not following).
+(i) the chrome city, the hive and the core ridden with no input: the ghost shows a press on the rocket (and starts nothing); pressed, it's not shown again.
 Stills of each lesson go to ../../../ride-qc-out/lesson/. Prints PASS or FAIL for each.
 usage: python3.14 lesson.py [--port 3004] [--cases m,c,d,e,g,b]"""
 import argparse, math, os, random, time
@@ -14,7 +15,7 @@ from browser import close_context, open_context
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--port', type=int, default=3004)
-ap.add_argument('--cases', default='m,c,d,e,g,b')
+ap.add_argument('--cases', default='m,c,d,e,g,b,i')
 A, _ = ap.parse_known_args()
 OUT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..', 'ride-qc-out', 'lesson'))
 os.makedirs(OUT, exist_ok=True)
@@ -36,6 +37,7 @@ ST = """() => { const w = window.__ride; if (!w || !w.lesson) return null; const
     trace: T && { a: T.active, x: T.x, y: T.y, teach: T.teaching, taught: T.taught, lvl: T.level, held: T.held, lost: T.lost, hover: T.hover, down: T.down, slow: T.slow, on: T.on },
     tune: { reach: w.TRACE.reach, tight: w.TRACE.tight, grace: w.TRACE.grace, build: w.TRACE.build, pace: w.TRACE.pace, quicken: w.TRACE.quicken },
     spark: { teach: S.teach, press: S.press, lit: S.lit, taught: S.taught },
+    hint: { teach: w.podHint.teach, shown: w.podHint.shown, used: Object.keys(w.podHint.used) }, rhythm: !!(w.rhythm && w.rhythm.active), ghost: R.ghost.state,
     mem: m && { open: m.open, phase: m.phase, step: !!m.step, pressed: m.pressed, seq: m.sequence, round: m.round, rounds: m.rounds, strikes: m.strikes, status: m.status,
       tiles: m.tiles.map(t => ({ sx: t.sx, sy: t.sy, truth: M.truthOf(t) })) } }; }"""
 
@@ -245,6 +247,23 @@ def green(p):
     b.close()
 
 
+def idle(p, zone):
+    b = Bot(p, f'?at={zone}&s=200')
+    st = b.wait(lambda st: st['cruise'] and st['pod']['shown'] and st['speed'] > 5, 150, .2)
+    if not st: check(f'(i) riding the {zone}', False); b.close(); return
+    t0 = time.time()
+    st = b.wait(lambda st: st['hint']['teach'] >= 0 and st['lesson']['on'] > .6, 14)
+    check(f'(i) {zone}: ridden with no input, the ghost shows a press on the rocket', bool(st), f'{time.time() - t0:.1f} s')
+    if st:
+        b.shot(f'i-{zone}')
+        st = b.wait(lambda st: st['hint']['teach'] < 0, 4)
+        check(f'(i) {zone}: and starts nothing itself', bool(st) and not (st['trace'] and st['trace']['a']) and not st['rhythm'] and st['ghost'] == 'ready', '')
+        time.sleep(1); st = b.st(); b.tap(st['pod']['x'], st['pod']['y']); time.sleep(.3); st = b.st()
+        check(f'(i) {zone}: pressed, it is not shown again', len(st['hint']['used']) == 1 and st['hint']['teach'] < 0, st['hint'])
+    check(f'(i) {zone}: no errors', not b.errors, b.errors[:2])
+    b.close()
+
+
 def boss(p):
     b = Bot(p, '?boss=one')
     st = b.wait(lambda st: st['tune']['build'] == 7, 150, .2)
@@ -272,6 +291,8 @@ def main():
         if 'e' in cases: desert(p, True)
         if 'g' in cases: green(p)
         if 'b' in cases: boss(p)
+        if 'i' in cases:
+            for zone in ('chrome', 'hive', 'core'): idle(p, zone)
     print('FAILED' if fails else 'ALL PASS', fails, flush=True)
 
 

@@ -5,6 +5,7 @@ import { boss } from '@/lib/boss';
 import { offTheBike } from '@/lib/boss-ending';
 import { course, inLength, ZONES } from '@/lib/course';
 import { music, startMusic, toggleMuted } from '@/lib/music';
+import { usedPod } from '@/lib/pod-hint';
 import { pressRhythm } from '@/lib/rhythm';
 import { featureHere, pressGhost, ride, startAt } from '@/lib/ride';
 import { cancelSling, SLING, sling, slingDrag } from '@/lib/sling';
@@ -247,6 +248,7 @@ export function RideButton() {
         e.preventDefault();
         if (e.repeat) return;
         const f = feature();
+        usedPod(f);
         if (f === 'surge') {
           // (Followed with the pointer wherever it already is.)
           const b = ride.boostScreen;
@@ -351,6 +353,7 @@ export function RideButton() {
           // (Kept on the button while it's dragged off it.)
           e.currentTarget.setPointerCapture(e.pointerId);
           const f = feature();
+          usedPod(f);
           // (A mouse or a trackpad only has to follow it, and a second press lets it go; a finger holds on.)
           if (f === 'surge') {
             if (trace.active && trace.hover && !trace.teaching) endTrace();

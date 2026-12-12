@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { drawGhostPointer, drawGhostPress, fingerPoints, GHOST_CLICK, ghostTurn, showLesson } from '@/components/ghost-pointer';
 import { PIXEL } from '@/components/trace-looks/shared';
+import { podHint } from '@/lib/pod-hint';
 import { ride } from '@/lib/ride';
 import { SLING, sling, slingDrag } from '@/lib/sling';
 import { spark } from '@/lib/spark';
@@ -15,6 +16,7 @@ import { spark } from '@/lib/spark';
 
 const GHOST_INK = '#9dff7a';
 const SAND_INK = '#ffb45e';
+const HINT_INK = '#ffeed6';
 /** How far off the rider the ghost starts from (CSS px at 720 tall: down and back along the road, toward the bike). */
 const FROM = [-150, 140] as const;
 /** And off the pod: up and to the side, out of the scene. */
@@ -66,7 +68,7 @@ export function SparkOverlay() {
         el.width = w;
         el.height = h;
       }
-      const ghost = spark.teach >= 0 || spark.press >= 0 || sling.teach >= 0;
+      const ghost = spark.teach >= 0 || spark.press >= 0 || sling.teach >= 0 || podHint.teach >= 0;
       const since = (performance.now() - spark.pressed.at) / 1000;
       const rippling = since >= 0 && since < 0.22;
       if (!ghost && !rippling && !dirty) return;
@@ -78,7 +80,9 @@ export function SparkOverlay() {
         drawSling(g);
         return;
       }
-      const pod = spark.press >= 0;
+      // (On the pod: the green city's own press of the lit one, or a later zone's never pressed.)
+      const hint = spark.press < 0 && podHint.teach >= 0;
+      const pod = spark.press >= 0 || hint;
       if (pod) {
         at.x = ride.boostScreen.x;
         at.y = ride.boostScreen.y;
@@ -90,11 +94,19 @@ export function SparkOverlay() {
       const x = at.x / PIXEL;
       const y = at.y / PIXEL;
       const from = pod ? POD_FROM : FROM;
-      const turn = ghostTurn(pod ? spark.press : spark.teach, x + (from[0] * u) / PIXEL, y + (from[1] * u) / PIXEL, x, y, 12, GHOST_CLICK);
+      const turn = ghostTurn(
+        hint ? podHint.teach : pod ? spark.press : spark.teach,
+        x + (from[0] * u) / PIXEL,
+        y + (from[1] * u) / PIXEL,
+        x,
+        y,
+        12,
+        GHOST_CLICK
+      );
       if (!turn) return;
       showLesson(turn.x * PIXEL, turn.y * PIXEL, at.x, at.y);
       const finger = fingerPoints();
-      drawGhostPointer(g, turn.x, turn.y, finger ? (turn.down ? 'down' : 'over') : turn.pose, 0.92 * turn.alpha, finger, GHOST_INK);
+      drawGhostPointer(g, turn.x, turn.y, finger ? (turn.down ? 'down' : 'over') : turn.pose, 0.92 * turn.alpha, finger, hint ? HINT_INK : GHOST_INK);
       drawGhostPress(g, x, y, turn.since);
     };
     raf = requestAnimationFrame(tick);
