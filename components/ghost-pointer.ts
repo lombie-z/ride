@@ -173,6 +173,11 @@ export function showLesson(x: number, y: number, tx: number, ty: number, slow: n
   l.dim = dim;
 }
 
+/** In the pause between a looping ghost's turns: the lesson's still on, so the view stays dimmed where it would have come up and gone down with every turn. */
+export function keepLesson() {
+  if (lesson.on > 0.05) lesson.at = performance.now();
+}
+
 /** Runs it on (dt: the frame's real time). */
 export function updateLesson(dt: number) {
   const l = lesson;

@@ -141,8 +141,13 @@ def chrome(p):
     st = b.wait(lambda st: st['trace'] and st['trace']['a'], 5)
     check('(c) one press on the rocket starts it, to be followed with no button held', bool(st) and st['trace']['hover'] and st['trace']['teach'], st and st['trace'])
     if not st: b.close(); return
-    time.sleep(1.2); b.shot('c-teach')
-    lesson_seen = b.st()['lesson']
+    # (The ghost only shows while the pointer's off the point, and pauses between its turns: the most it's dimmed over the first couple of seconds.)
+    lesson_seen = {'on': 0}; t1 = time.time(); shot = False
+    while time.time() - t1 < 2.4:
+        l = b.st()['lesson']
+        if l['on'] > lesson_seen['on']: lesson_seen = l
+        if l['on'] > .8 and not shot: b.shot('c-teach'); shot = True
+        time.sleep(.05)
     # A bad follower: where the point was 150 ms ago, shaken by 22 px, and every 3 s stopped dead for 0.4 s.
     hist = []; t0 = time.time(); stall_at = t0 + 3; lost = False; taught_at = full_at = None; lvl = 0; n = 0
     while time.time() - t0 < 45:

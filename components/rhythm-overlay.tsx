@@ -2,7 +2,7 @@
 
 import { UnifrakturCook } from 'next/font/google';
 import { useEffect, useRef } from 'react';
-import { drawGhostPointer, drawGhostPress, fingerPoints, GHOST_CLICK, ghostTurn, showLesson } from '@/components/ghost-pointer';
+import { drawGhostPointer, drawGhostPress, fingerPoints, GHOST_CLICK, ghostTurn, keepLesson, showLesson } from '@/components/ghost-pointer';
 import { lookFromParam, RHYTHM_LOOKS } from '@/components/rhythm-looks';
 import { clamp, PIXEL, type RhythmFrame, type Stare, TEXT_SCALE } from '@/components/rhythm-looks/shared';
 import { type Circle, pressRhythm, RHYTHM, rhythm, runCount, SIGILS } from '@/lib/rhythm';
@@ -259,7 +259,7 @@ export function RhythmOverlay() {
           showLesson((turn.x / k) * PIXEL, (turn.y / k) * PIXEL, first.x * PIXEL, first.y * PIXEL, 1);
           drawGhostPress(text, turn.x, turn.y, turn.since);
           drawGhostPointer(text, turn.x, turn.y, turn.pose === 'move' ? 'over' : turn.pose, 0.92 * turn.alpha, fingerPoints(), '#ffeed6');
-        }
+        } else keepLesson();
       }
       dirty = running || leftUnder || leftOver;
       if (now < labelUntil) label(`Rhythm ${current.id.toUpperCase()} ${current.name}`, w / 2, h * 0.08, unit * 0.075, '#fff4d8', 1);

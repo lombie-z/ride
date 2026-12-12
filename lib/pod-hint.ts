@@ -21,11 +21,13 @@ export const podHint = {
   /** The feature it's counting for, and those the rider's pressed the rocket for. */
   feature: '',
   used: {} as Record<string, boolean>,
+  /** A press on the rocket now would start its game (last frame's `allowed`). */
+  open: false,
 };
 
-/** The rider's pressed the rocket, with this feature on it: no more showing for it. */
+/** The rider's pressed the rocket, with this feature on it: the ghost gives way, and if the press could start its game, there's no more showing for it. */
 export function usedPod(feature: string) {
-  podHint.used[feature] = true;
+  if (podHint.open) podHint.used[feature] = true;
   podHint.teach = -1;
 }
 
@@ -33,6 +35,7 @@ export function usedPod(feature: string) {
 export function updatePodHint(dt: number, allowed: boolean, feature: string) {
   const h = podHint;
   if (feature !== h.feature) Object.assign(h, { feature, wait: 0, shown: 0, teach: -1 });
+  h.open = allowed;
   if (!allowed || h.used[feature]) {
     h.teach = -1;
     return;

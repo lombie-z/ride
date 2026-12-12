@@ -81,6 +81,7 @@ export function RideButton() {
     } else if (p && launch && feature() === 'slingshot') sling.nudge = SLING.nudge;
     drive.pull = 0;
     press.current = null;
+    sling.held = false;
     drive.boosting = false;
     releaseTrace();
   };
@@ -250,13 +251,15 @@ export function RideButton() {
         const f = feature();
         usedPod(f);
         if (f === 'surge') {
-          // (Followed with the pointer wherever it already is.)
+          // (Followed with the pointer wherever it already is; a second press lets it go, as the pointer's does.)
           const b = ride.boostScreen;
-          startTrace(b.x, b.y, ride.pointer?.x ?? b.x, ride.pointer?.y ?? b.y, true);
+          if (trace.active && trace.hover && !trace.teaching) endTrace();
+          else startTrace(b.x, b.y, ride.pointer?.x ?? b.x, ride.pointer?.y ?? b.y, true);
         } else if (f === 'heartbeat') pressRhythm();
         else if (f === 'ghost') pressGhost();
         else if (f === 'slingshot') {
           cancelSling();
+          sling.held = true;
           const from = performance.now();
           window.clearInterval(drawing);
           drawing = window.setInterval(() => {
@@ -294,6 +297,7 @@ export function RideButton() {
       if (e.key !== ' ') return;
       ride.drive.boosting = false;
       releaseTrace();
+      sling.held = false;
       if (drawing) {
         window.clearInterval(drawing);
         drawing = 0;
@@ -349,6 +353,7 @@ export function RideButton() {
         aria-label="Boost"
         onPointerDown={(e) => {
           press.current = { x: e.clientX, y: e.clientY, dragging: false };
+          sling.held = true;
           cancelSling();
           // (Kept on the button while it's dragged off it.)
           e.currentTarget.setPointerCapture(e.pointerId);
@@ -381,6 +386,7 @@ export function RideButton() {
           // (Enter on it, focused from the keyboard: a press. Space is handled for the whole ride.)
           if (e.key !== 'Enter' || e.repeat) return;
           const f = feature();
+          usedPod(f);
           if (f === 'heartbeat') pressRhythm();
           else if (f === 'ghost') pressGhost();
           else if (f === 'surge') ride.drive.boost = Math.min(16, ride.drive.boost + 8);

@@ -1,5 +1,5 @@
 import { defaultObjectSizing, liquidMetalFragmentShader, ShaderFitOptions, ShaderMount } from '@paper-design/shaders';
-import { dotRing, drawGhostPointer, drawGhostPress, fingerPoints, ghostTurn, showLesson } from '@/components/ghost-pointer';
+import { dotRing, drawGhostPointer, drawGhostPress, fingerPoints, ghostTurn, keepLesson, showLesson } from '@/components/ghost-pointer';
 import { drawHeatLabel, heatLook } from '@/components/heat-looks';
 import { BACK, BLOW, BLOW_FLASH, DUD, HOT, WARM } from '@/components/heat-looks/shared';
 import { bead, CHROME, layStamps, type Stamp } from '@/components/trace-looks/mercury';
@@ -55,7 +55,7 @@ function drawGhost(g: G, w: number, h: number, scale: number, t: number) {
   const r = b.r * scale;
   // From toward the middle of the view, a little below: where a hand would come from.
   const turn = ghostTurn(t, x + (x > w / 2 ? -1 : 1) * 44, Math.min(h - 30, y + 36), x, y, r + 2);
-  if (!turn) return;
+  if (!turn) return keepLesson();
   // (The metal slows the ride itself while it's taught: lib/boss-metal.ts.)
   showLesson(turn.x * PIXEL, turn.y * PIXEL, x * PIXEL, y * PIXEL, 1);
   if (turn.down) {

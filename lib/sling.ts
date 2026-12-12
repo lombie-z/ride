@@ -23,6 +23,8 @@ export const SLING = {
 };
 
 export const sling = {
+  /** The rider's own press (or Space) is down on the rocket. */
+  held: false,
   /** The ghost's turn: seconds into it, or -1 not showing. */
   teach: -1,
   /** The rider's launched it themself: no more showing, unless asked. */
@@ -58,6 +60,8 @@ export function updateSling(dt: number, allowed: boolean) {
     return;
   }
   if (s.teach < 0) {
+    // (Not while the rider's own press or key is down on it: two hands on one rocket, and the ghost's let-go would fling theirs.)
+    if (s.held) return;
     s.wait += dt;
     // (Unasked, a few times and no more: it slows the ride and flings the bike on each time. Asked for by a press that did nothing, always.)
     const unasked = !s.taught && s.shown < SLING.shows && s.wait >= (s.shown ? SLING.again : SLING.after);

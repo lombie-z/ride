@@ -1,4 +1,4 @@
-import { drawGhostPointer, drawGhostPress, fingerPoints, GHOST_HOLD, type GhostTiming, ghostTurn, showLesson } from '@/components/ghost-pointer';
+import { drawGhostPointer, drawGhostPress, fingerPoints, GHOST_HOLD, type GhostTiming, ghostTurn, keepLesson, showLesson } from '@/components/ghost-pointer';
 import { type TracePoint, trace } from '@/lib/trace';
 
 // What the surge's looks have in common: what each frame hands them, and the hard pixels they're drawn with. The overlay's
@@ -160,7 +160,7 @@ export function teachGhost(g: CanvasRenderingContext2D, f: TraceFrame, holds: bo
   const fromX = far ? f.px : f.x + (f.x > f.w / 2 ? -1 : 1) * 48;
   const fromY = far ? f.py : Math.min(f.h - 28, f.y + 40);
   const turn = ghostTurn(f.now, fromX, fromY, f.x, f.y, 6, held ? GHOST_HOLD : GHOST_STAY);
-  if (!turn) return;
+  if (!turn) return keepLesson();
   // (The trace slows the ride itself while it's taught: lib/trace.ts.)
   showLesson(turn.x * PIXEL, turn.y * PIXEL, f.x * PIXEL, f.y * PIXEL, 1);
   if (held) drawGhostPress(g, turn.x, turn.y, turn.since);
