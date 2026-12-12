@@ -65,6 +65,8 @@ export const metal = {
   lean: { x: 0, y: 0, d: 1e9 },
   dud: 9,
   back: 9,
+  /** Seconds since the taser overloaded: components/boss-metal.ts draws its beat off this. */
+  blew: 9,
   was: false,
   arcs: [] as number[],
   /** The mercury on the glass, for components/three/effects.tsx. */
@@ -141,6 +143,7 @@ export function resetMetal() {
     sputter: false,
     dud: 9,
     back: 9,
+    blew: 9,
     was: false,
     edge: 0,
     teach: 0,
@@ -172,6 +175,7 @@ function updateArc(dt: number, unit: number, px: number, py: number, held: boole
   metal.sputter = false;
   metal.dud += dt;
   metal.back += dt;
+  metal.blew += dt;
   const press = held && !metal.was;
   metal.was = held;
   if (metal.over) {
@@ -210,6 +214,7 @@ function updateArc(dt: number, unit: number, px: number, py: number, held: boole
     metal.heat = 1;
     metal.over = true;
     metal.overheated = true;
+    metal.blew = 0;
     return;
   }
   if (!first) {

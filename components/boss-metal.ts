@@ -1,21 +1,28 @@
 import { defaultObjectSizing, liquidMetalFragmentShader, ShaderFitOptions, ShaderMount } from '@paper-design/shaders';
 import { dotRing, drawGhostPointer, drawGhostPress, fingerPoints, ghostTurn, showLesson } from '@/components/ghost-pointer';
 import { bead, CHROME, layStamps, type Stamp } from '@/components/trace-looks/mercury';
-import { PIXEL, pixelDisc } from '@/components/trace-looks/shared';
+import { GLYPH_H, GLYPH_W, PIXEL, pixelDisc, pixelText } from '@/components/trace-looks/shared';
 import { fight } from '@/lib/boss-fight';
 import { BEAT, BREAK, LIQUID_AT, LIQUID_FOR, metal, metalUnit } from '@/lib/boss-metal';
 
 // Stage two's metal as it's drawn (lib/boss-metal.ts is what happens). The beads are chrome city's own, on the HUD's canvas, threads running to him as he draws them in; the taser's arc over them.
 // The shield's on a canvas of its own at the screen's resolution: clean, as nothing else here is. It comes clean out of coarse blocks, and each shot sends it coarser.
-// No words: the first time, a ghost of the pointer goes to a bead and holds on it; the taser's heat is a ring round the pointer's sight, where the eye is.
+// The first time, a ghost of the pointer goes to a bead and holds on it. The taser's heat is shown three ways at once, as it was missed on its own: a ring round the pointer's sight, where the eye is; the view's edges
+// heating; and one big word and bar low in the middle (HEAT filling, COOLING emptying, READY), with OVERLOAD across the view when it goes. All words are the pixel font's, one at a time.
 
 const KEY = 'rgba(4, 6, 12, 0.92)';
+const PALE = '#fff2d0';
 const STEER = '#5ff2ff';
 const COLD = '#dfe9ff';
 const AMBER = '#ffb300';
 const RED = '#ff3a2a';
 
 type G = CanvasRenderingContext2D;
+
+const rect = (g: G, x: number, y: number, w: number, h: number, colour: string) => {
+  g.fillStyle = colour;
+  g.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+};
 
 /** A jagged line of hard dots, afresh every frame. */
 function jagged(g: G, x0: number, y0: number, x1: number, y1: number, thick: number, wander: number) {
@@ -94,26 +101,30 @@ export function drawMetal(g: G, w: number, h: number, now: number) {
     g.fillStyle = b.chrome ? (b.life > 0.3 ? '#f2f7ff' : '#7a8aa8') : b.hot ? (b.life > 0.3 ? '#fff6e8' : '#57465a') : '#cfe9ff';
     g.fillRect(Math.round(b.x * scale), Math.round(b.y * scale), size, size);
   }
-  // The arc: jagged afresh every frame, a blue line with a white one in it; going amber as the taser's nearly had enough.
+  // The arc: jagged afresh every frame, a blue line with a white one in it; amber, then red-hot and fatter and wilder, as the taser's nearly had enough.
   const arcs = metal.arcs;
   const hot = metal.heat > HOT;
+  const warm = metal.heat > WARM;
   for (const [ink, thick] of [
-    [hot ? '#ff8a1e' : '#3f78ff', 3],
-    [hot ? '#fff2d0' : '#f0f6ff', 1],
+    [hot ? RED : warm ? '#ff8a1e' : '#3f78ff', hot ? 5 : 3],
+    [hot ? '#ffd9c0' : warm ? '#fff2d0' : '#f0f6ff', hot ? 2 : 1],
   ] as const) {
     g.fillStyle = ink;
-    for (let a = 0; a < arcs.length; a += 4) jagged(g, arcs[a] * scale, arcs[a + 1] * scale, arcs[a + 2] * scale, arcs[a + 3] * scale, thick, 4);
+    for (let a = 0; a < arcs.length; a += 4) jagged(g, arcs[a] * scale, arcs[a + 1] * scale, arcs[a + 2] * scale, arcs[a + 3] * scale, thick, hot ? 7 : 4);
   }
   drawTaser(g, scale, now);
   drawBeat(g, scale);
+  drawHeat(g, w, h, now);
   if (fight.mode !== 'metal' && metal.heat <= 0) return;
   const p = fight.pointer;
   const finger = byFinger();
   // The pointer's sight, while there's metal to hold on; the taser's heat round it, as a ring that fills, goes amber, and locked out blinks red till it's run down.
   if (metal.on && p.live) {
     const held = p.down || p.space;
-    const px = Math.round(p.x / PIXEL);
-    const py = Math.round(p.y / PIXEL);
+    // (Shaking past the warning: it's about to go.)
+    const shake = metal.heat > HOT && !metal.over ? 2 : 0;
+    const px = Math.round(p.x / PIXEL) + (shake ? Math.round((Math.random() - 0.5) * shake * 2) : 0);
+    const py = Math.round(p.y / PIXEL) + (shake ? Math.round((Math.random() - 0.5) * shake * 2) : 0);
     const reach = Math.round((finger ? 13 : 7) * scale * 0.5);
     const blink = Math.floor(now * 12) % 2 === 0;
     g.fillStyle = metal.over ? RED : held ? '#ffffff' : STEER;
@@ -123,11 +134,13 @@ export function drawMetal(g: G, w: number, h: number, now: number) {
       for (let i = 0; i < 4; i++) g.fillRect(px + dx * (reach + i), py + dy * (reach + i), 1, 1);
     }
     if (metal.heat > 0.02 && !metal.teach) {
-      const gauge = reach + (finger ? 12 : 7);
-      dotRing(g, px, py, gauge + 1, 1, KEY, 2);
-      dotRing(g, px, py, gauge - 1, 1, KEY, 2);
-      dotRing(g, px, py, gauge, 1, 'rgba(120, 140, 170, 0.5)', 2);
-      dotRing(g, px, py, gauge, metal.heat, metal.over ? (blink ? RED : '#ffffff') : hot ? AMBER : COLD, 2);
+      // (It swells as it heats: where the eye is, it's the biggest thing on the view.)
+      const gauge = reach + (finger ? 12 : 7) + Math.round(8 * metal.heat);
+      const fat = metal.heat > WARM ? 4 : 3;
+      dotRing(g, px, py, gauge + 2, 1, KEY, fat);
+      dotRing(g, px, py, gauge - 1, 1, KEY, fat);
+      dotRing(g, px, py, gauge, 1, 'rgba(120, 140, 170, 0.5)', fat);
+      dotRing(g, px, py, gauge, metal.heat, metal.over ? (blink ? RED : '#ffffff') : heatInk(metal.heat), fat);
     }
   }
   if (!metal.teach) return;
@@ -248,6 +261,125 @@ function drawBeat(g: G, scale: number) {
   }
 }
 
+/** Heat's colour: cold white-blue, amber past `WARM`, red past `HOT`. */
+const heatInk = (k: number) => (k > HOT ? RED : k > WARM ? AMBER : COLD);
+
+/** Text from its middle, `size` times as big, on a keyline. */
+function bigText(g: G, words: string, cx: number, y: number, size: number, ink: string) {
+  g.save();
+  g.translate(Math.round(cx), Math.round(y));
+  g.scale(size, size);
+  pixelText(g, words, -(words.length * GLYPH_W) / 2, 0, ink, KEY);
+  g.restore();
+}
+
+/** The biggest the lettering goes that still fits `words` in `room` canvas px, up to `most`. */
+const sizeFor = (words: string, room: number, most: number) => Math.max(1, Math.min(most, Math.floor(room / (words.length * GLYPH_W))));
+
+/** A frame round the view's edges in rgb, `k` of its full thickness, in four steps that fade inward: hard-edged, a handful of rects. */
+function drawRim(g: G, w: number, h: number, rgb: string, k: number, alpha: number) {
+  if (k <= 0.01 || alpha <= 0.01) return;
+  const step = Math.max(2, Math.round(Math.min(w, h) * 0.014 * k * 3));
+  for (let i = 0; i < 4; i++) {
+    g.fillStyle = `rgba(${rgb}, ${(alpha * (1 - i * 0.24)).toFixed(3)})`;
+    const o = i * step;
+    g.fillRect(o, o, w - o * 2, step);
+    g.fillRect(o, h - o - step, w - o * 2, step);
+    g.fillRect(o, o + step, step, h - o * 2 - step * 2);
+    g.fillRect(w - o - step, o + step, step, h - o * 2 - step * 2);
+  }
+}
+
+/**
+ * The taser's heat, big. The view's edges heat from amber to red as it fills, and flicker past the warning; a word and a bar low in the middle say the same (HEAT filling, then the word for
+ * what's coming); when it overloads, a flash, the edges slammed red and OVERLOAD across the view; locked out it's COOLING with its bar emptying (a dead press shakes it and flares it red); and
+ * when it's back, READY. Over the beads only briefly, and the rest of it round the edge or below where they're taken.
+ */
+function drawHeat(g: G, w: number, h: number, now: number) {
+  if (metal.teach) return;
+  const heat = metal.heat;
+  const blown = metal.blew < BLOW;
+  const ready = metal.back < BACK;
+  if (heat < 0.02 && !blown && !ready) return;
+  const flicker = heat > HOT && !metal.over && Math.floor(now * 18) % 2 === 0;
+  // The edges.
+  if (metal.over || blown) {
+    const slam = blown ? 1 - Math.max(0, metal.blew - 0.5) / (BLOW - 0.5) : 1;
+    drawRim(g, w, h, '255, 40, 24', Math.max(heat, 0.35) * 0.9 + 0.1 * slam, 0.6 * Math.min(1, slam) * (blown && Math.floor(metal.blew * 24) % 2 ? 0.7 : 1));
+  } else if (heat > 0.25) {
+    const k = Math.min(1, (heat - 0.25) / 0.75);
+    drawRim(g, w, h, heat > HOT ? '255, 50, 30' : '255, 160, 20', k, (0.18 + 0.4 * k) * (flicker ? 0.55 : 1));
+  }
+  if (ready) {
+    const k = metal.back / BACK;
+    drawRim(g, w, h, '120, 245, 255', 0.8 * (1 - k), 0.5 * (1 - k));
+  }
+  // The flash that opens the overload.
+  if (metal.blew < BLOW_FLASH) {
+    g.fillStyle = `rgba(255, 244, 220, ${(0.55 * (1 - metal.blew / BLOW_FLASH)).toFixed(3)})`;
+    g.fillRect(0, 0, w, h);
+  }
+  // The word and bar, low in the middle, clear of the corner where the buttons are.
+  const dud = metal.dud < DUD && metal.over;
+  let words = '';
+  let ink = '';
+  let value = heat;
+  if (ready) {
+    words = 'READY';
+    ink = metal.back / BACK < 0.5 || Math.floor(now * 20) % 2 ? '#ffffff' : STEER;
+    value = 1;
+  } else if (metal.over) {
+    words = 'COOLING';
+    const cool = 1 - heat;
+    ink = dud ? (Math.floor(now * 30) % 2 ? RED : '#ffffff') : cool < 0.4 ? RED : cool < 0.75 ? AMBER : PALE;
+  } else if (heat > 0.2) {
+    words = heat > HOT ? (Math.floor(now * 10) % 2 ? 'HEAT' : 'HOT') : 'HEAT';
+    ink = heatInk(heat);
+    if (flicker) ink = '#ffffff';
+  }
+  if (words) {
+    const size = sizeFor('COOLING', w * 0.6, 3);
+    const wide = Math.max(words.length * GLYPH_W * size, 7 * GLYPH_W * size);
+    const jolt = dud ? Math.round((Math.random() - 0.5) * 8) : 0;
+    const cx = w / 2 + jolt;
+    const y = Math.round(h * 0.84);
+    const barH = size * 3;
+    const by = y + GLYPH_H * size + 5;
+    // (A dead press flares the plate red.)
+    rect(g, cx - wide / 2 - 8, y - 6, wide + 16, GLYPH_H * size + barH + 20, dud ? 'rgba(120, 8, 4, 0.9)' : 'rgba(4, 6, 12, 0.82)');
+    bigText(g, words, cx, y, size, ink);
+    rect(g, cx - wide / 2 - 1, by - 1, wide + 2, barH + 2, '#20283c');
+    rect(g, cx - wide / 2, by, wide, barH, '#05070e');
+    rect(g, cx - wide / 2, by, wide * Math.min(1, value), barH, metal.over ? ink : ready ? STEER : heatInk(heat));
+    // (Ticks a quarter along.)
+    for (const at of [0.25, 0.5, 0.75]) rect(g, cx - wide / 2 + wide * at, by, 1, barH, '#05070e');
+  }
+  // The overload itself: a band across the view, its word at the size that fits.
+  if (blown) {
+    const t = metal.blew;
+    const open = Math.min(1, t / 0.07);
+    const fade = Math.min(1, (BLOW - t) / 0.25);
+    const size = sizeFor('OVERLOAD', w - 24, 5);
+    const tall = Math.round((GLYPH_H * size + 18) * open);
+    const cy = Math.round(h * 0.46);
+    const shake = t < 0.35 ? Math.round((Math.random() - 0.5) * 8) : 0;
+    g.globalAlpha = fade;
+    rect(g, 0, cy - tall / 2, w, tall, 'rgba(24, 0, 0, 0.9)');
+    rect(g, 0, cy - tall / 2, w, 2, RED);
+    rect(g, 0, cy + tall / 2 - 2, w, 2, RED);
+    if (open >= 1) bigText(g, 'OVERLOAD', w / 2 + shake, cy - (GLYPH_H * size) / 2, size, Math.floor(t * 16) % 2 ? RED : '#ffffff');
+    g.globalAlpha = 1;
+    // A ring thrown off the sight and the taser, red.
+    const k = t / 0.5;
+    const p = fight.pointer;
+    if (k < 1) {
+      g.globalAlpha = 1 - k;
+      if (p.live) dotRing(g, Math.round(p.x / PIXEL), Math.round(p.y / PIXEL), 14 + k * 70, 1, RED, 3);
+      g.globalAlpha = 1;
+    }
+  }
+}
+
 /**
  * What a press does when it isn't an arc, so it's never nothing. Held with nothing in reach: a thin dim spit from the taser that dies a short way out, sparks at its end (the miss is about
  * distance). Locked out: the hand's ring fills as it cools, with smoke off it; a press is a red cross on the sight and a spit at the hand; and when it's back, a white ring leaves each.
@@ -320,7 +452,7 @@ function drawTaser(g: G, scale: number, now: number) {
     const k = metal.dud / DUD;
     g.globalAlpha = 1 - k;
     g.fillStyle = RED;
-    const r = 7 + Math.round(k * 9);
+    const r = 11 + Math.round(k * 12);
     // (On a dark keyline, so it's not lost against the sight's own red.)
     for (const [ink, grow] of [
       [KEY, 1],
@@ -351,14 +483,18 @@ function drawTaser(g: G, scale: number, now: number) {
   }
 }
 
-/** The heat past which the arc and its ring warn. */
+/** The heat past which the arc and its ring go amber, and the one past which they go red and shake. */
+const WARM = 0.4;
 const HOT = 0.7;
+/** How long the overload's beat shows, and the flash that opens it (s). */
+const BLOW = 1;
+const BLOW_FLASH = 0.14;
 /** The sputter's length at most (units), how long a dead press shows and the recovery's flash (s). */
 const SPUTTER = 30;
 /** The arc's reach (units, as lib/boss-metal.ts has it): a miss this near a bead leans to it. */
 const ARC_REACH = 10;
 const DUD = 0.3;
-const BACK = 0.4;
+const BACK = 0.7;
 
 // --- The shield ------------------------------------------------------------------------------------------------------------------------------------------------
 
