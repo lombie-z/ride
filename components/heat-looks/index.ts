@@ -8,8 +8,8 @@ import { loop } from './g-loop';
 import { molten } from './h-molten';
 import { type G, type HeatLook, label, wordWide } from './shared';
 
-// The taser's heat, as it's shown, in looks up for choosing: `?heat=a..h`, and in dev `u` cycles them (and names the one that's showing for a second). `0`, the plain one, is what's drawn
-// in components/boss-metal.ts (`drawHeat`) and stays the default until one's picked. To drop one: delete its file and its entry here.
+// The taser's heat, as it's shown. Molten (h) is the one chosen, and the default; the rest are kept to compare: `?heat=a..h`, and in dev `u` cycles them (and names the one that's
+// showing for a second). `0`, the plain one, is what's drawn in components/boss-metal.ts (`drawHeat`). To drop one: delete its file and its entry here.
 
 const plain: HeatLook = { id: '0', name: 'plain' };
 
@@ -17,10 +17,10 @@ export const HEAT_LOOKS: HeatLook[] = [plain, cells, glass, dialLook, pulse, sla
 
 export const heatShow = { look: -1, labelUntil: 0 };
 
-/** Which one a `?heat=` asks for: the plain one if none. */
+/** Which one a `?heat=` asks for: molten if none. */
 export function heatFromParam(param: string | null) {
   const i = HEAT_LOOKS.findIndex((l) => l.id === param);
-  return i < 0 ? 0 : i;
+  return i < 0 ? HEAT_LOOKS.indexOf(molten) : i;
 }
 
 /** The look that's showing. */
