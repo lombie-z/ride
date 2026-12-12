@@ -1225,8 +1225,8 @@ function makeHint() {
       const y = (b.shown ? b.y : window.innerHeight * 0.84) / k;
       const turn = ghostTurn(run.hint, x - 60 / k, y - 70 / k, x, y, 14, GHOST_CLICK);
       if (!turn) return;
-      // (The run's slowed for the first door by its own speed: TEACH.)
-      showLesson(turn.x * k, turn.y * k, x * k, y * k, 1);
+      // (The run's slowed for the first door by its own speed: TEACH. Dimmed less: the door it's for is ahead, and has to be seen closing.)
+      showLesson(turn.x * k, turn.y * k, x * k, y * k, 1, 0.45);
       drawGhostPress(g, turn.x, turn.y, turn.since);
       drawGhostPointer(g, turn.x, turn.y, turn.pose, 0.92 * turn.alpha, fingerPoints(), '#ffeed6');
     },

@@ -1,14 +1,15 @@
 import { ride } from './ride';
 
 // The desert's slingshot has one move to show: press the rocket, draw it back down its rail, let go. The first time it's there the ghost pointer
-// does it (and its drag is real: the rocket's drawn back and the bike's flung on, so what it's for is seen too), and again every so often till
+// does it (and its drag is real: the rocket's drawn back and the bike's flung on, so what it's for is seen too), and a couple of times more till
 // the rider's done it themself; a press that does nothing (a tap on it, a drag the wrong way) brings the ghost back to show it once more.
 // components/spark-overlay.tsx draws the ghost; components/ride-button.tsx tells it of the rider's own presses; components/three/ride.tsx runs it.
 
 export const SLING = {
-  /** Seconds of riding the desert's road with the rocket up before the ghost first shows it; and between showings, till the rider's done it. */
+  /** Seconds of riding the desert's road with the rocket up before the ghost first shows it; between showings, till the rider's done it; and how many it shows unasked. */
   after: 2,
   again: 14,
+  shows: 3,
   /** A turn of the ghost (s): on the rocket by, pressed by, drawn back by, let go at, gone by. */
   there: 0.7,
   down: 0.9,
@@ -26,7 +27,7 @@ export const sling = {
   teach: -1,
   /** The rider's launched it themself: no more showing, unless asked. */
   taught: false,
-  /** Seconds since the last showing (or since the rocket came up), and how many showings there have been. */
+  /** Seconds since the last showing (or since the rocket came up), and how many showings there have been unasked. */
   wait: 0,
   shown: 0,
   /** A press that did nothing: show it again (seconds left to, 0 none). */
@@ -58,10 +59,12 @@ export function updateSling(dt: number, allowed: boolean) {
   }
   if (s.teach < 0) {
     s.wait += dt;
-    if (s.nudge > 0 || (!s.taught && s.wait >= (s.shown ? SLING.again : SLING.after))) {
+    // (Unasked, a few times and no more: it slows the ride and flings the bike on each time. Asked for by a press that did nothing, always.)
+    const unasked = !s.taught && s.shown < SLING.shows && s.wait >= (s.shown ? SLING.again : SLING.after);
+    if (s.nudge > 0 || unasked) {
+      if (s.nudge <= 0) s.shown++;
       s.teach = 0;
       s.nudge = 0;
-      s.shown++;
     }
     return;
   }

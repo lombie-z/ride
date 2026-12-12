@@ -385,7 +385,8 @@ export function StreetRiders() {
 
   useFrame(({ camera, gl, size }, delta) => {
     // (At the ride's pace: slowed while the ghost pointer's showing a move.)
-    const dt = Math.min(delta, 0.1) * lesson.slow;
+    const real = Math.min(delta, 0.1);
+    const dt = real * lesson.slow;
     const drive = ride.drive;
     const tr = ride.transition;
     const s = drive.s;
@@ -545,8 +546,8 @@ export function StreetRiders() {
         l.hy = headOn ? hy : ly;
         // (How fast it's crossing the screen, px/s: one going by close is gone from under a finger before the press lands.)
         // (Capped: the frame its lamp comes on screen after its head, that's a jump.)
-        l.vx = r.had && dt > 0 ? Math.max(-1500, Math.min(1500, (lx - r.sx) / dt)) : 0;
-        l.vy = r.had && dt > 0 ? Math.max(-1500, Math.min(1500, (ly - r.sy) / dt)) : 0;
+        l.vx = r.had && real > 0 ? Math.max(-1500, Math.min(1500, (lx - r.sx) / real)) : 0;
+        l.vy = r.had && real > 0 ? Math.max(-1500, Math.min(1500, (ly - r.sy) / real)) : 0;
         l.can = tappable && !r.sparked;
         l.bright = 7 * lamp;
       }

@@ -38,7 +38,7 @@ export function LessonVeil() {
       drawn = true;
       g.globalCompositeOperation = 'source-over';
       g.clearRect(0, 0, w, h);
-      g.fillStyle = `rgba(2, 4, 6, ${LESSON.dim * l.on})`;
+      g.fillStyle = `rgba(2, 4, 6, ${LESSON.dim * l.dim * l.on})`;
       g.fillRect(0, 0, w, h);
       // The patch: round what's after, and round the ghost on its way there, cut out in steps.
       const r = (Math.min(window.innerWidth, window.innerHeight) * LESSON.clear) / CELL;

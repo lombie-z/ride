@@ -254,6 +254,7 @@ export function RideButton() {
         } else if (f === 'heartbeat') pressRhythm();
         else if (f === 'ghost') pressGhost();
         else if (f === 'slingshot') {
+          cancelSling();
           const from = performance.now();
           window.clearInterval(drawing);
           drawing = window.setInterval(() => {
@@ -294,7 +295,10 @@ export function RideButton() {
       if (drawing) {
         window.clearInterval(drawing);
         drawing = 0;
-        if (ride.drive.pull > 0.12) ride.drive.release = ride.drive.pull;
+        if (ride.drive.pull > 0.12) {
+          ride.drive.release = ride.drive.pull;
+          sling.taught = true;
+        }
         ride.drive.pull = 0;
       }
     };

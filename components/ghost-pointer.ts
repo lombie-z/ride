@@ -142,9 +142,10 @@ export const LESSON = {
 };
 
 export const lesson = {
-  /** When it was last said to be showing (performance.now), and how slow it asked for. */
+  /** When it was last said to be showing (performance.now), how slow it asked for, and how much of the dimming (0 to 1). */
   at: -1e9,
   want: 1,
+  dim: 1,
   /** How much it's showing (0 to 1, eased), and how fast the ride's let run. */
   on: 0,
   slow: 1,
@@ -155,8 +156,11 @@ export const lesson = {
   ty: 0,
 };
 
-/** A ghost's being drawn this frame, at (x, y), after what's at (tx, ty), CSS px. `slow`: how slow the ride should run for it (1: it has its own slowing, or wants none). */
-export function showLesson(x: number, y: number, tx: number, ty: number, slow: number = LESSON.slow) {
+/**
+ * A ghost's being drawn this frame, at (x, y), after what's at (tx, ty), CSS px. `slow`: how slow the ride should run for it (1: it has its own
+ * slowing, or wants none). `dim`: how much of the dimming (less, where what the move's for is elsewhere in the view and has to be seen).
+ */
+export function showLesson(x: number, y: number, tx: number, ty: number, slow: number = LESSON.slow, dim = 1) {
   const l = lesson;
   // (Coming up, it's there at once; showing already, it follows.)
   const k = l.on < 0.05 ? 1 : 0.35;
@@ -166,6 +170,7 @@ export function showLesson(x: number, y: number, tx: number, ty: number, slow: n
   l.ty += (ty - l.ty) * k;
   l.at = performance.now();
   l.want = slow;
+  l.dim = dim;
 }
 
 /** Runs it on (dt: the frame's real time). */
