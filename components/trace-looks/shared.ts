@@ -52,7 +52,7 @@ export type TraceLook = {
 };
 
 // A plain 5x7 pixel font: each glyph's five columns, low bit at the top.
-const GLYPHS: Record<string, number[]> = {
+export const GLYPHS: Record<string, number[]> = {
   ' ': [0, 0, 0, 0, 0],
   '%': [0x23, 0x13, 0x08, 0x64, 0x62],
   '+': [0x08, 0x08, 0x3e, 0x08, 0x08],

@@ -5,6 +5,7 @@ import { useEffect, useRef } from 'react';
 import { type Camera, Euler, type Group, Matrix4, Object3D, Quaternion, Vector3, type WebGLRenderer } from 'three';
 import { drawHud } from '@/components/boss-hud';
 import { disposeLiquid, drawShield, liquidAlive } from '@/components/boss-metal';
+import { installHeatKeys } from '@/components/heat-looks';
 import { PIXEL } from '@/components/trace-looks/shared';
 import { boss } from '@/lib/boss';
 import { type FightEvent, fight, fightKey, fightPointer, fightRelease } from '@/lib/boss-fight';
@@ -143,6 +144,8 @@ export function BossFight() {
     window.addEventListener('pointercancel', up, { capture: true, passive: true });
     window.addEventListener('keydown', key, { capture: true });
     window.addEventListener('keyup', key, { capture: true });
+    // (Dev: `u` cycles the heat's looks.)
+    const offHeatKeys = installHeatKeys();
     window.addEventListener('blur', away);
     document.addEventListener('visibilitychange', hidden);
     return () => {
@@ -154,6 +157,7 @@ export function BossFight() {
       window.removeEventListener('pointercancel', up, { capture: true });
       window.removeEventListener('keydown', key, { capture: true });
       window.removeEventListener('keyup', key, { capture: true });
+      offHeatKeys();
     };
   }, []);
 

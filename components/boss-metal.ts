@@ -1,5 +1,7 @@
 import { defaultObjectSizing, liquidMetalFragmentShader, ShaderFitOptions, ShaderMount } from '@paper-design/shaders';
 import { dotRing, drawGhostPointer, drawGhostPress, fingerPoints, ghostTurn, showLesson } from '@/components/ghost-pointer';
+import { drawHeatLabel, heatLook } from '@/components/heat-looks';
+import { BACK, BLOW, BLOW_FLASH, DUD, HOT, WARM } from '@/components/heat-looks/shared';
 import { bead, CHROME, layStamps, type Stamp } from '@/components/trace-looks/mercury';
 import { GLYPH_H, GLYPH_W, PIXEL, pixelDisc, pixelText } from '@/components/trace-looks/shared';
 import { fight } from '@/lib/boss-fight';
@@ -114,7 +116,8 @@ export function drawMetal(g: G, w: number, h: number, now: number) {
   }
   drawTaser(g, scale, now);
   drawBeat(g, scale);
-  drawHeat(g, w, h, now);
+  drawHeatLabel(g, now);
+  heatUi(g, w, h, now);
   if (fight.mode !== 'metal' && metal.heat <= 0) return;
   const p = fight.pointer;
   const finger = byFinger();
@@ -133,7 +136,7 @@ export function drawMetal(g: G, w: number, h: number, now: number) {
       const dy = a < 2 ? 0 : a === 2 ? -1 : 1;
       for (let i = 0; i < 4; i++) g.fillRect(px + dx * (reach + i), py + dy * (reach + i), 1, 1);
     }
-    if (metal.heat > 0.02 && !metal.teach) {
+    if (metal.heat > 0.02 && !metal.teach && !heatLook().draw) {
       // (It swells as it heats: where the eye is, it's the biggest thing on the view.)
       const gauge = reach + (finger ? 12 : 7) + Math.round(8 * metal.heat);
       const fat = metal.heat > WARM ? 4 : 3;
@@ -290,6 +293,42 @@ function drawRim(g: G, w: number, h: number, rgb: string, k: number, alpha: numb
   }
 }
 
+/** The taser's heat as the look that's showing draws it: the plain one's `drawHeat` below, or one of components/heat-looks/. */
+function heatUi(g: G, w: number, h: number, now: number) {
+  const look = heatLook();
+  if (!look.draw) {
+    drawHeat(g, w, h, now);
+    return;
+  }
+  if (metal.teach) return;
+  const blown = metal.blew < BLOW;
+  const ready = metal.back < BACK;
+  if (metal.heat < 0.02 && !blown && !ready) return;
+  const p = fight.pointer;
+  look.draw({
+    g,
+    w,
+    h,
+    now,
+    heat: metal.heat,
+    over: metal.over,
+    blew: metal.blew,
+    back: metal.back,
+    dud: metal.dud,
+    px: Math.round(p.x / PIXEL),
+    py: Math.round(p.y / PIXEL),
+    live: metal.on && p.live,
+    held: p.down || p.space,
+    finger: byFinger(),
+    // (The hand's low in the view's corner when it's off it: kept whole.)
+    hx: Math.round(Math.min(Math.max(metal.hand.x / PIXEL, 20), w - 20)),
+    hy: Math.round(Math.min(Math.max(metal.hand.y / PIXEL, 20), h - 20)),
+    blown,
+    ready,
+    dudding: metal.dud < DUD && metal.over,
+  });
+}
+
 /**
  * The taser's heat, big. The view's edges heat from amber to red as it fills, and flicker past the warning; a word and a bar low in the middle say the same (HEAT filling, then the word for
  * what's coming); when it overloads, a flash, the edges slammed red and OVERLOAD across the view; locked out it's COOLING with its bar emptying (a dead press shakes it and flares it red); and
@@ -432,7 +471,7 @@ function drawTaser(g: G, scale: number, now: number) {
     }
     g.globalAlpha = 1;
   }
-  if (metal.over) {
+  if (metal.over && !heatLook().draw) {
     // The hand's gauge: what the taser's got left to cool, white-hot to red as it fills; smoke rising off the prongs.
     const cool = 1 - metal.heat;
     const ink = cool < 0.4 ? RED : cool < 0.75 ? AMBER : '#fff2d0';
@@ -448,7 +487,7 @@ function drawTaser(g: G, scale: number, now: number) {
     }
     g.globalAlpha = 1;
   }
-  if (metal.dud < DUD && p.live) {
+  if (metal.dud < DUD && p.live && !heatLook().draw) {
     const k = metal.dud / DUD;
     g.globalAlpha = 1 - k;
     g.fillStyle = RED;
@@ -474,7 +513,7 @@ function drawTaser(g: G, scale: number, now: number) {
     for (let i = 0; i < 3; i++) g.fillRect(Math.round(hx + (rand() - 0.5) * 12), Math.round(hy + (rand() - 0.5) * 12), 1, 1);
     g.globalAlpha = 1;
   }
-  if (metal.back < BACK) {
+  if (metal.back < BACK && !heatLook().draw) {
     const k = metal.back / BACK;
     g.globalAlpha = 1 - k;
     dotRing(g, hx, hy, 6 + k * 26 * scale, 1, '#ffffff', 2);
@@ -483,18 +522,10 @@ function drawTaser(g: G, scale: number, now: number) {
   }
 }
 
-/** The heat past which the arc and its ring go amber, and the one past which they go red and shake. */
-const WARM = 0.4;
-const HOT = 0.7;
-/** How long the overload's beat shows, and the flash that opens it (s). */
-const BLOW = 1;
-const BLOW_FLASH = 0.14;
-/** The sputter's length at most (units), how long a dead press shows and the recovery's flash (s). */
+/** The sputter's length at most (units). */
 const SPUTTER = 30;
 /** The arc's reach (units, as lib/boss-metal.ts has it): a miss this near a bead leans to it. */
 const ARC_REACH = 10;
-const DUD = 0.3;
-const BACK = 0.7;
 
 // --- The shield ------------------------------------------------------------------------------------------------------------------------------------------------
 
