@@ -193,7 +193,8 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
     }
 
     // Brighter the nearer the pointer: full on the button, falling off over a few of its widths. Without a pointer
-    // (touch) it breathes instead.
+    // (touch) it breathes instead, and so it does under a pointer that's away from it: parked in a corner, there was nothing lit to press.
+    const breath = 0.25 + 0.25 * Math.sin(state.clock.elapsedTime * 1.6);
     let near = 0;
     if (ride.focused) near = 1;
     else if (ride.pointer && !coarse) {
@@ -202,7 +203,8 @@ export function RideControl({ buttonMaterials }: { buttonMaterials: { current: M
       // (Anywhere over the bike, since all of it is clickable, it's well lit.)
       const { x0, y0, x1, y1 } = ride.bike;
       if (ride.pointer.x > x0 && ride.pointer.x < x1 && ride.pointer.y > y0 && ride.pointer.y < y1) near = Math.max(near, 0.6);
-    } else near = 0.25 + 0.25 * Math.sin(state.clock.elapsedTime * 1.6);
+      near = Math.max(near, breath);
+    } else near = breath;
     // (On the bike it stays lit and breathes: it's the control for riding on.)
     if (ride.mount > 0.5) near = 0.3 + 0.2 * Math.sin(state.clock.elapsedTime * 1.6);
     // (Eased, so it swells rather than snaps.)
